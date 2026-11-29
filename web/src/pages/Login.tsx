@@ -197,17 +197,15 @@ export function Invitation({ token }: { token: string }) {
   return (
     <Shell title="Set your password">
       <form className="flex flex-col gap-3" onSubmit={submit}>
-        <p className="text-sm">
-          <span className="text-muted">Name</span> {name}
-        </p>
-        {/* For a password manager, which saves the name with the password it finds beside it. */}
-        <input
+        {/* The name these are the credentials of, which a password manager saves with the
+            password. Read-only and dressed as disabled: a disabled field is left out of the form,
+            and a password manager passes it over. */}
+        <TextField
           name="name"
           autoComplete="username"
+          aria-label="Name"
           readOnly
-          tabIndex={-1}
-          aria-hidden="true"
-          className="sr-only"
+          className="w-full read-only:cursor-default read-only:bg-fill read-only:text-muted read-only:focus:border-line"
           value={name}
         />
         <TextField

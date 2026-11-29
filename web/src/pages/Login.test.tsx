@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { leaveFor } from "@app/leave";
-import { AdminLink, SignIn } from "@app/pages/Login";
+import { AdminLink, Invitation, SignIn } from "@app/pages/Login";
 import { fakeServer } from "@app/test/server";
 
 vi.mock("@app/leave", () => ({ leaveFor: vi.fn() }));
@@ -54,6 +54,43 @@ test("a live admin link is spent on a name and password, then the app opens", as
       name: "misha",
       password: "correct horse",
     },
+  });
+});
+
+test("a dead invitation says so before anybody types into it", async () => {
+  fakeServer({
+    "POST /api/invitation/check": () => ({
+      status: 404,
+      body: { code: "not_found", message: "Used." },
+    }),
+  });
+  render(<Invitation token="dead" />);
+  expect(await screen.findByText(/Ask an admin for a new one/)).toBeTruthy();
+  expect(screen.queryByPlaceholderText(/^Password/)).toBeNull();
+});
+
+test("an invitation shows whose it is in a field a password manager reads, then sets the password and opens the app", async () => {
+  const { sent } = fakeServer({
+    "POST /api/invitation/check": () => ({
+      body: { name: "anna", expires_at: 1 },
+    }),
+    "POST /api/invitation": () => ({ status: 204 }),
+  });
+  render(<Invitation token="live" />);
+  const name = (await screen.findByDisplayValue("anna")) as HTMLInputElement;
+  expect(name.readOnly).toBe(true);
+  expect(name.disabled).toBe(false);
+  expect(name.autocomplete).toBe("username");
+
+  fireEvent.change(screen.getByPlaceholderText(/^Password/), {
+    target: { value: "correct horse" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save and sign in" }));
+  await waitFor(() => expect(leaveFor).toHaveBeenCalledWith("/"));
+  expect(sent.at(-1)).toEqual({
+    method: "POST",
+    path: "/api/invitation",
+    body: { token: "live", password: "correct horse" },
   });
 });
 
