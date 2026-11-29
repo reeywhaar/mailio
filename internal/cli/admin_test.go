@@ -35,8 +35,8 @@ func run(t *testing.T, args ...string) (string, error) {
 	return strings.TrimSpace(out.String()), err
 }
 
-// invitationFor is whose live invitation a printed link is.
-func invitationFor(t *testing.T, dir, link string) (string, error) {
+// invitationFor is the live invitation a printed link is.
+func invitationFor(t *testing.T, dir, link string) (*store.Invitation, error) {
 	t.Helper()
 	token, ok := strings.CutPrefix(link, "https://mail.example.org/password#")
 	if !ok {
@@ -47,42 +47,49 @@ func invitationFor(t *testing.T, dir, link string) (string, error) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	a, err := st.InvitationFor(context.Background(), token)
-	if err != nil {
-		return "", err
-	}
-	return a.Name, nil
+	return st.InvitationFor(context.Background(), token)
 }
 
-func TestAdminInvitePrintsTheNewAdminsLink(t *testing.T) {
+func TestAdminInvitePrintsALinkForTheNameOrTheInviteesChoice(t *testing.T) {
 	dir := instance(t)
 	link, err := run(t, "admin", "invite", "Anna")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if name, err := invitationFor(t, dir, link); err != nil || name != "anna" {
-		t.Errorf("the link is for %q: %v", name, err)
+	if inv, err := invitationFor(t, dir, link); err != nil || inv.Name != "anna" || inv.By != "" {
+		t.Errorf("the link is %+v: %v", inv, err)
 	}
 	if _, err := run(t, "admin", "invite", "anna"); !errors.Is(err, store.ErrConflict) {
 		t.Errorf("the name again: %v", err)
 	}
-	if _, err := run(t, "admin", "invite"); err == nil {
-		t.Error("no name")
+	link, err = run(t, "admin", "invite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inv, err := invitationFor(t, dir, link); err != nil || inv.Kind != store.KindInvitation || inv.Name != "" {
+		t.Errorf("the link without a name is %+v: %v", inv, err)
 	}
 }
 
 func TestAdminResetWithANamePrintsANewLinkForThatAdmin(t *testing.T) {
 	dir := instance(t)
-	first, _ := run(t, "admin", "invite", "anna")
-	second, err := run(t, "admin", "reset", "anna")
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.CreateAdmin(context.Background(), "anna", "correct horse")
+	st.Close()
+
+	first, _ := run(t, "admin", "reset", "anna")
+	second, err := run(t, "admin", "reset", "Anna")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := invitationFor(t, dir, first); !errors.Is(err, store.ErrNotFound) {
-		t.Errorf("the first link outlived the reset: %v", err)
+		t.Errorf("the first link outlived the second: %v", err)
 	}
-	if name, err := invitationFor(t, dir, second); err != nil || name != "anna" {
-		t.Errorf("the new link is for %q: %v", name, err)
+	if inv, err := invitationFor(t, dir, second); err != nil || inv.Kind != store.KindReset || inv.Name != "anna" {
+		t.Errorf("the new link is %+v: %v", inv, err)
 	}
 	if _, err := run(t, "admin", "reset", "nobody"); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("nobody: %v", err)

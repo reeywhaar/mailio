@@ -28,11 +28,11 @@ export const admin = {
   password: "a password nobody will ever type",
 };
 
-// Other admins, added by name: one who has set a password from the invitation, one whose
-// invitation is still open.
-export const admins = [
+// Invitations: one for a name, used, which made that admin, and one still open, for whoever opens
+// it to choose a name.
+export const invitations = [
   { name: "sophie", password: "another password nobody types" },
-  { name: "teabing" },
+  { name: "" },
 ];
 
 // Relays to send through, the first the default for every domain.

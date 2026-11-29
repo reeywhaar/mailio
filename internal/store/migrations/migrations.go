@@ -49,6 +49,7 @@ var all = []Migration{
 	receiveOnly,
 	sessionIP,
 	adminInvitations,
+	invitations,
 }
 
 func exec(sqlText string) func(context.Context, *sql.Tx) error {

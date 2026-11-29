@@ -17,19 +17,14 @@ import (
 // Admin is somebody who may sign in to the admin interface: a name and a password. An admin is
 // not an account and has no address, so the first one can exist before any domain does.
 //
-// An admin added by name, or whose password another admin reset, has no password until they set
-// one from their invitation, and is locked out once it lapses unused.
+// An admin whose password another admin reset has none until they set one from the reset's link,
+// and is locked out once it lapses unused.
 type Admin struct {
 	ID          string
 	Name        string
 	CreatedAt   time.Time
 	HasPassword bool
-	// InvitationExpires is when their invitation's link stops working, zero when there is none.
-	InvitationExpires time.Time
 }
-
-// Invited reports whether the admin has an invitation that still works.
-func (a *Admin) Invited(now time.Time) bool { return a.InvitationExpires.After(now) }
 
 // adminNamePattern keeps a name something to type at a sign-in form, and never an address: an
 // admin who looks like a mailbox invites the belief that it is one.
@@ -44,21 +39,17 @@ func AdminName(raw string) (string, error) {
 	return name, nil
 }
 
-const adminColumns = `id, name, created_at, password_hash <> '',
-	coalesce((SELECT expires_at FROM admin_invitations i WHERE i.admin_id = admins.id), 0)`
+const adminColumns = `id, name, created_at, password_hash <> ''`
 
 func scanAdmin(row interface{ Scan(...any) error }, extra ...any) (*Admin, error) {
 	var (
-		a                   Admin
-		created, invitation int64
+		a       Admin
+		created int64
 	)
-	if err := row.Scan(append([]any{&a.ID, &a.Name, &created, &a.HasPassword, &invitation}, extra...)...); err != nil {
+	if err := row.Scan(append([]any{&a.ID, &a.Name, &created, &a.HasPassword}, extra...)...); err != nil {
 		return nil, err
 	}
 	a.CreatedAt = fromUnix(created)
-	if invitation > 0 {
-		a.InvitationExpires = fromUnix(invitation)
-	}
 	return &a, nil
 }
 
@@ -205,14 +196,14 @@ func setAdminPassword(ctx context.Context, tx *sql.Tx, id, hash, keep string) er
 		`DELETE FROM sessions WHERE admin_id = ? AND id_hash <> ?`, id, hashToken(keep)); err != nil {
 		return fmt.Errorf("set admin password: %w", err)
 	}
-	// A password set any way ends the invitation to set one.
-	if _, err := tx.ExecContext(ctx, `DELETE FROM admin_invitations WHERE admin_id = ?`, id); err != nil {
+	// A password set any way ends a reset's link to set one.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM invitations WHERE admin_id = ?`, id); err != nil {
 		return fmt.Errorf("set admin password: %w", err)
 	}
 	return nil
 }
 
-// DeleteAdmin removes an admin, their sessions and their invitation.
+// DeleteAdmin removes an admin, their sessions, their reset and the invitations they made.
 //
 // The last admin who can sign in stays. `mailio admin reset` would let somebody back in, but a
 // click should not be what makes that necessary.

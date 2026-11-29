@@ -217,19 +217,31 @@ export type AccountChange = {
 
 /**
  * Somebody who signs in here: a name, not an address, and never an account. One without a
- * password sets it from an invitation whose link works until invitation_expires_at, and is locked
- * out when there is none.
+ * password is locked out, until they use a reset's link.
  */
 export type Admin = {
   id: string;
   name: string;
   created_at: number;
   has_password: boolean;
-  invitation_expires_at: number | null;
 };
 
-/** A link just made for an admin to set their own password from, shown once. */
-export type Invitation = { link: string; expires_at: number };
+/**
+ * A link somebody sets an admin's password from: an invitation, which makes its admin when used,
+ * or a reset, for an admin who exists. name is who it is for, "" when the invitee chooses; by is
+ * who made it, "" from the command line.
+ */
+export type Invitation = {
+  id: string;
+  kind: "invitation" | "reset";
+  name: string;
+  by: string;
+  created_at: number;
+  expires_at: number;
+};
+
+/** An invitation just made, with its link, which no list carries. */
+export type Made = Invitation & { link: string };
 
 export const getMe = () => request<Admin>("/api/me");
 
@@ -338,31 +350,35 @@ export const deleteCredential = (accountID: string, id: string) =>
 
 export const listAdmins = () => request<Admin[]>("/api/admins");
 
-/** Adds an admin by name, without a password. */
-export const inviteAdmin = (name: string) =>
-  request<Admin & { invitation: Invitation }>("/api/admins", {
-    method: "POST",
-    body: { name },
-  });
+export const listInvitations = () => request<Invitation[]>("/api/invitations");
 
-/** Takes another admin's password away, signs them out, and makes a new link. */
+/** A link letting somebody in as an admin, under name, or "" for one they choose. */
+export const invite = (name: string) =>
+  request<Made>("/api/invitations", { method: "POST", body: { name } });
+
+/** Takes another admin's password away, signs them out, and makes a link to set a new one. */
 export const resetAdmin = (id: string) =>
-  request<Invitation>(`/api/admins/${id}/invitation`, { method: "POST" });
+  request<Made>(`/api/admins/${id}/reset`, { method: "POST" });
 
-/** Kills an admin's link; without a password they stay locked out. */
+/** Kills a link; a reset's admin stays locked out. */
 export const revokeInvitation = (id: string) =>
-  request<void>(`/api/admins/${id}/invitation`, { method: "DELETE" });
+  request<void>(`/api/invitations/${id}`, { method: "DELETE" });
 
 export const checkInvitation = (token: string) =>
-  request<{ name: string; expires_at: number }>("/api/invitation/check", {
-    method: "POST",
-    body: { token },
-  });
+  request<Pick<Invitation, "kind" | "name" | "expires_at">>(
+    "/api/invitation/check",
+    { method: "POST", body: { token } },
+  );
 
-export const acceptInvitation = (token: string, password: string) =>
+/** Spends a link; name is read only when the link has none. */
+export const acceptInvitation = (
+  token: string,
+  name: string,
+  password: string,
+) =>
   request<void>("/api/invitation", {
     method: "POST",
-    body: { token, password },
+    body: { token, name, password },
   });
 
 /** The signed-in admin's own password, the current one first. Other sessions are signed out. */

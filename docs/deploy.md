@@ -144,7 +144,7 @@ docker exec mailio mailio admin reset
 
 prints a new link. A link works once, for a day, and each new one ends the one before.
 `mailio admin reset <name>` resets that one admin instead, as Reset password… does, and
-`mailio admin invite <name>` adds one, as Add admin does; each prints the invitation's link.
+`mailio admin invite [name]` invites one, as Add admin does; each prints the link.
 
 This is the one place a token is logged: the startup line is the only way into a fresh instance.
 
@@ -154,17 +154,22 @@ Everything after `#` stays in the browser; no request carries it. Caddy's access
 every URL whole, query included, so a `?token=` would sit in it, live, until somebody used the
 link. The page posts the token in a body instead.
 
-## Every other admin sets their own password from an invitation
+## Every other admin is invited, and sets their own password
 
-Add admin takes a name and answers with a link, `https://mail.example.com/password#…`, good for a
-day and shown only to the admin who made it. Whoever opens it sets that admin's password and is
-signed in. Resetting another admin's password is the same link: their password stops working and
-their sessions end at once, for a password somebody else may know. One path serves both, so a
-link says nothing about which it is, and its token is the fragment, as the admin link's is.
+Add admin answers with a link, `https://mail.example.com/password#…`, good for a day and shown only
+to the admin who made it. A name may be given; otherwise whoever opens the link chooses one nobody
+has. Either way they choose the password, the admin is made then, and they are signed in. Until it
+is used, the link is listed under Admins, to revoke.
 
-A link that lapses unused leaves the admin locked out until another admin makes a new one. Only
-admins with a password count as a way in: the last of them cannot be deleted, and with none the
-startup line offers an admin link again.
+Reset password, on another admin's row, takes their password away and ends their sessions at once,
+for a password somebody else may know, and answers with a link they set a new one from. One path
+serves every link, so a link says nothing about which it is, and its token is the fragment, as the
+admin link's is.
+
+A reset that lapses unused leaves the admin locked out until another admin makes a new link, New
+link… on their row. Only admins with a password count as a way in: the last of them cannot be
+deleted, and with none the startup line offers an admin link again. Deleting an admin also ends the
+invitations they made.
 
 ## Every wrong password is one line, for fail2ban
 
@@ -480,8 +485,9 @@ only hand over one more archive.
 
 The loop looks every half hour and sends only when something was written since the last archive
 the agent accepted: a domain, an account, a credential, a relay, an admin, the defaults.
-Saving what is already there is not a change. Sessions, admin links and revoked invitations are
-the process noticing itself and do not count either.
+Saving what is already there is not a change. Sessions, admin links and invitations are the
+process noticing itself and do not count either, until one is used, or a reset takes a password
+away.
 
 A restart sends one archive, because a process that has just started may be on a volume nobody
 has a copy of yet. There is no heartbeat: an instance nobody touched sends nothing, and whether

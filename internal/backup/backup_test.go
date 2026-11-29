@@ -104,9 +104,10 @@ func TestOnlyContentCountsAsAChange(t *testing.T) {
 	var other *store.Admin
 	moved("another admin", func() (err error) { other, err = st.CreateAdmin(ctx, "anna", "correct horse"); return })
 	moved("an admin deleted", func() error { return st.DeleteAdmin(ctx, other.ID) })
-	moved("an invited admin", func() (err error) { other, _, err = st.InviteAdmin(ctx, "boris"); return })
-	still("revoking the invitation", func() error { return st.RevokeInvitation(ctx, other.ID) })
-	moved("a reset", func() (err error) { _, _, err = st.ResetAdmin(ctx, other.ID); return })
+	var inv *store.Invitation
+	still("an invitation", func() (err error) { inv, _, err = st.Invite(ctx, admin.ID, "boris"); return })
+	still("revoking it", func() error { return st.RevokeInvitation(ctx, inv.ID) })
+	moved("a reset", func() (err error) { _, _, err = st.ResetAdmin(ctx, "", admin.ID); return })
 
 	var d *store.Domain
 	moved("a domain", func() (err error) { d, err = st.CreateDomain(ctx, "example.net"); return })

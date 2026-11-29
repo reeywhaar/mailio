@@ -124,10 +124,11 @@ func New(cfg *config.Config, log *slog.Logger, st *store.Store, mail Mail, dns D
 	s.mux.Handle("DELETE /api/queue/{id}", s.requireAdmin(s.cancelHeld))
 
 	s.mux.Handle("GET /api/admins", s.requireAdmin(s.listAdmins))
-	s.mux.Handle("POST /api/admins", s.requireAdmin(s.inviteAdmin))
 	s.mux.Handle("DELETE /api/admins/{id}", s.requireAdmin(s.deleteAdmin))
-	s.mux.Handle("POST /api/admins/{id}/invitation", s.requireAdmin(s.resetAdmin))
-	s.mux.Handle("DELETE /api/admins/{id}/invitation", s.requireAdmin(s.revokeInvitation))
+	s.mux.Handle("POST /api/admins/{id}/reset", s.requireAdmin(s.resetAdmin))
+	s.mux.Handle("GET /api/invitations", s.requireAdmin(s.listInvitations))
+	s.mux.Handle("POST /api/invitations", s.requireAdmin(s.invite))
+	s.mux.Handle("DELETE /api/invitations/{id}", s.requireAdmin(s.revokeInvitation))
 
 	// A JSON 404 for an API path nobody registered, rather than the bundle's HTML.
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {

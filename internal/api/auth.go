@@ -149,7 +149,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.adminJSON(adminOf(r)))
+	writeJSON(w, http.StatusOK, adminJSON(adminOf(r)))
 }
 
 // issue starts a session and hands the browser its cookie.

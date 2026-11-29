@@ -28,6 +28,8 @@ const (
 	Relay = "rl_"
 	// Session is one sign-in to the admin interface, named by a hash of what keys it.
 	Session = "se_"
+	// Invitation is a link somebody sets an admin's password from: a new admin's, or a reset's.
+	Invitation = "iv_"
 )
 
 const ulidLen = 26

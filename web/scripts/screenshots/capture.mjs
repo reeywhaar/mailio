@@ -40,10 +40,10 @@ import { Browser, findChromium, waitFor } from "../cdp.mjs";
 import {
   accounts,
   admin,
-  admins,
   aliases,
   domains,
   host,
+  invitations,
   messages,
   now,
   relays,
@@ -292,15 +292,15 @@ await api("POST", "/api/admin-link", {
   ...admin,
 });
 
-for (const a of admins) {
-  const made = await api("POST", "/api/admins", { name: a.name });
+for (const a of invitations) {
+  const made = await api("POST", "/api/invitations", { name: a.name });
   if (!a.password) continue;
   // Not through api(), which would keep the cookie this answers with: the page is robert's.
   const res = await fetch(BASE + "/api/invitation", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      token: made.invitation.link.split("#")[1],
+      token: made.link.split("#")[1],
       password: a.password,
     }),
   });
@@ -379,8 +379,8 @@ run("docker", [
 ]);
 
 // What each run makes up for itself, as each install does: the logins of credentials past the
-// first, every domain's DKIM key, and where it is signed in from. Drawn as the same made-up
-// values every run, so a run with nothing changed changes nothing.
+// first, every domain's DKIM key, where it is signed in from, and when an invitation expires.
+// Drawn as the same made-up values every run, so a run with nothing changed changes nothing.
 const pinned = {};
 let tag = 0;
 for (const a of await api("GET", "/api/accounts"))
@@ -397,6 +397,11 @@ for (const d of await api("GET", "/api/domains"))
 // Where the sessions come from, which is Docker's gateway on whichever machine runs this.
 for (const s of await api("GET", "/api/sessions"))
   if (s.ip) pinned[s.ip] = "192.0.2.10";
+// When an open invitation expires, a day after this run, drawn as a day after the mail's `now`:
+// a pair of moments, since only the page knows how it writes one.
+const moments = [];
+for (const i of await api("GET", "/api/invitations"))
+  moments.push([i.expires_at, Date.parse(now) / 1000 + 86400]);
 
 /** Base64 that reads as an RSA public key, the same for a domain every time. */
 function madeUpKey(seed, length) {
@@ -502,7 +507,11 @@ const still = () =>
       "*, ::before, ::after { caret-color: transparent !important; transition: none !important; }";
     document.head.append(style);
     for (const animation of document.getAnimations()) animation.finish();
-    const pinned = Object.entries(${JSON.stringify(pinned)});
+    const when = (unix) =>
+      new Date(unix * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    const pinned = Object.entries(${JSON.stringify(pinned)}).concat(
+      ${JSON.stringify(moments)}.map(([from, to]) => [when(from), when(to)]),
+    );
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node; (node = walk.nextNode()); )
       for (const [from, to] of pinned)

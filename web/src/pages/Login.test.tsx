@@ -33,14 +33,13 @@ test("a live admin link is spent on a name and password, then the app opens", as
   const button = await screen.findByRole("button", {
     name: "Save and sign in",
   });
-  await waitFor(() =>
-    expect((button as HTMLButtonElement).disabled).toBe(false),
-  );
-
   fireEvent.change(screen.getByPlaceholderText(/^Name/), {
     target: { value: "misha" },
   });
   fireEvent.change(screen.getByPlaceholderText(/^Password/), {
+    target: { value: "correct horse" },
+  });
+  fireEvent.change(screen.getByPlaceholderText("The password again"), {
     target: { value: "correct horse" },
   });
   fireEvent.click(button);
@@ -69,10 +68,10 @@ test("a dead invitation says so before anybody types into it", async () => {
   expect(screen.queryByPlaceholderText(/^Password/)).toBeNull();
 });
 
-test("an invitation shows whose it is in a field a password manager reads, then sets the password and opens the app", async () => {
+test("an invitation for a name shows it in a field a password manager reads, takes the password twice, and opens the app", async () => {
   const { sent } = fakeServer({
     "POST /api/invitation/check": () => ({
-      body: { name: "anna", expires_at: 1 },
+      body: { kind: "invitation", name: "anna", expires_at: 1 },
     }),
     "POST /api/invitation": () => ({ status: 204 }),
   });
@@ -82,15 +81,53 @@ test("an invitation shows whose it is in a field a password manager reads, then 
   expect(name.disabled).toBe(false);
   expect(name.autocomplete).toBe("username");
 
+  const button = screen.getByRole("button", { name: "Save and sign in" });
   fireEvent.change(screen.getByPlaceholderText(/^Password/), {
     target: { value: "correct horse" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Save and sign in" }));
+  fireEvent.change(screen.getByPlaceholderText("The password again"), {
+    target: { value: "correct hose" },
+  });
+  fireEvent.click(button);
+  expect(
+    await screen.findByText("The two passwords do not match."),
+  ).toBeTruthy();
+  expect(sent.filter((r) => r.path === "/api/invitation")).toEqual([]);
+
+  fireEvent.change(screen.getByPlaceholderText("The password again"), {
+    target: { value: "correct horse" },
+  });
+  fireEvent.click(button);
   await waitFor(() => expect(leaveFor).toHaveBeenCalledWith("/"));
   expect(sent.at(-1)).toEqual({
     method: "POST",
     path: "/api/invitation",
-    body: { token: "live", password: "correct horse" },
+    body: { token: "live", name: "", password: "correct horse" },
+  });
+});
+
+test("an invitation without a name asks for one", async () => {
+  const { sent } = fakeServer({
+    "POST /api/invitation/check": () => ({
+      body: { kind: "invitation", name: "", expires_at: 1 },
+    }),
+    "POST /api/invitation": () => ({ status: 204 }),
+  });
+  render(<Invitation token="live" />);
+  const name = await screen.findByPlaceholderText("Name");
+  expect((name as HTMLInputElement).readOnly).toBe(false);
+  fireEvent.change(name, { target: { value: "langdon" } });
+  for (const field of [/^Password/, /^The password again/]) {
+    fireEvent.change(screen.getByPlaceholderText(field), {
+      target: { value: "correct horse" },
+    });
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Save and sign in" }));
+  await waitFor(() => expect(leaveFor).toHaveBeenCalledWith("/"));
+  expect(sent.at(-1)?.body).toEqual({
+    token: "live",
+    name: "langdon",
+    password: "correct horse",
   });
 });
 

@@ -42,24 +42,25 @@ func adminResetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			token, expires, err := st.ResetAdmin(cmd.Context(), a.ID)
+			inv, token, err := st.ResetAdmin(cmd.Context(), "", a.ID)
 			if err != nil {
 				return err
 			}
 			cmd.Println(cfg.Link(api.InvitationPath(token)))
 			cmd.PrintErrf("good until %s, once; %s's password no longer works and their sessions have ended\n",
-				expires.Format(time.RFC3339), a.Name)
+				inv.ExpiresAt.Format(time.RFC3339), a.Name)
 			return nil
 		},
 	}
 }
 
-// adminInviteCmd adds an admin by name, as Add admin does.
+// adminInviteCmd lets somebody in as an admin, as Add admin does: under the name given, or one
+// they choose.
 func adminInviteCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "invite <name>",
-		Short: "Add an admin by name and print the link they set their password from",
-		Args:  cobra.ExactArgs(1),
+		Use:   "invite [name]",
+		Short: "Print a link that lets somebody in as an admin, under that name or one they choose",
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, st, _, err := setup()
 			if err != nil {
@@ -67,12 +68,20 @@ func adminInviteCmd() *cobra.Command {
 			}
 			defer st.Close()
 
-			a, token, err := st.InviteAdmin(cmd.Context(), args[0])
+			name := ""
+			if len(args) == 1 {
+				name = args[0]
+			}
+			inv, token, err := st.Invite(cmd.Context(), "", name)
 			if err != nil {
 				return err
 			}
+			who := inv.Name
+			if who == "" {
+				who = "a name they choose"
+			}
 			cmd.Println(cfg.Link(api.InvitationPath(token)))
-			cmd.PrintErrf("good until %s, once, for %s\n", a.InvitationExpires.Format(time.RFC3339), a.Name)
+			cmd.PrintErrf("good until %s, once, for %s\n", inv.ExpiresAt.Format(time.RFC3339), who)
 			return nil
 		},
 	}

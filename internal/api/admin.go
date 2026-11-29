@@ -85,19 +85,14 @@ func credentialJSON(u *store.Account, p *store.Credential) map[string]any {
 	}
 }
 
-// adminJSON shows whether an admin can sign in: with a password, or not yet, from an invitation
-// whose link works until invitation_expires_at, or not at all, locked out.
-func (s *Server) adminJSON(a *store.Admin) map[string]any {
-	var invited any
-	if a.Invited(s.st.Now()) {
-		invited = a.InvitationExpires.Unix()
-	}
+// adminJSON shows whether an admin can sign in: one without a password has a reset's link to set
+// one from, in the invitations, or is locked out.
+func adminJSON(a *store.Admin) map[string]any {
 	return map[string]any{
-		"id":                    a.ID,
-		"name":                  a.Name,
-		"created_at":            a.CreatedAt.Unix(),
-		"has_password":          a.HasPassword,
-		"invitation_expires_at": invited,
+		"id":           a.ID,
+		"name":         a.Name,
+		"created_at":   a.CreatedAt.Unix(),
+		"has_password": a.HasPassword,
 	}
 }
 
@@ -627,7 +622,7 @@ func (s *Server) listAdmins(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]map[string]any, len(list))
 	for i := range list {
-		out[i] = s.adminJSON(&list[i])
+		out[i] = adminJSON(&list[i])
 	}
 	writeJSON(w, http.StatusOK, out)
 }

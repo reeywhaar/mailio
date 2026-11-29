@@ -12,8 +12,8 @@ CSRF defense; the `SameSite=Lax` cookie is the other.
 | `GET /healthz` | `204` when the database answers |
 | `POST /api/admin-link/check` | `{token}` → `{expires_at}` for a live link, `404` otherwise |
 | `POST /api/admin-link` | `{token, name, password}` → makes an admin or resets one, signs in |
-| `POST /api/invitation/check` | `{token}` → `{name, expires_at}` for a live invitation, `404` otherwise |
-| `POST /api/invitation` | `{token, password}` → sets the invited admin's password, signs in |
+| `POST /api/invitation/check` | `{token}` → `{kind, name, expires_at}` for a live invitation, `404` otherwise: `kind` is `invitation` or `reset`, `name` who it is for, `""` when the page asks for one |
+| `POST /api/invitation` | `{token, name, password}` → makes the invited admin, or sets a reset admin's password, and signs in. `name` is read only when the invitation has none; one somebody has is `409` |
 | `POST /api/session` | `{name, password}` → signs an admin in |
 | `DELETE /api/session` | signs out |
 | `GET /api/me` | the signed-in admin |
@@ -45,11 +45,12 @@ CSRF defense; the `SameSite=Lax` cookie is the other.
 | `GET /api/queue` | what is waiting to be sent, a row per recipient, each with its `message_id` and `release_at`, the time a held message goes, or null |
 | `DELETE /api/queue/{message_id}` | unschedules a held message, for every recipient, and takes it out of its sender's Scheduled. `409` for one being sent |
 | `POST /api/queue/retry` | send the queue now |
-| `GET /api/admins` | every admin: `{id, name, created_at, has_password, invitation_expires_at}`, the last null without a live invitation; an admin with neither a password nor one is locked out |
-| `POST /api/admins` | `{name}` → `201`, the admin, without a password, and `invitation: {link, expires_at}`, the link to set one from, which no other answer carries |
-| `POST /api/admins/{id}/invitation` | another admin's password taken away and every session of theirs ended → `201 {link, expires_at}`, a link replacing any earlier one. One's own is `400`: it goes through `PUT /api/me/password`, with the current one |
-| `DELETE /api/admins/{id}/invitation` | ends the link, leaving the admin locked out; `404` without a live one |
-| `DELETE /api/admins/{id}` | `409` for the last admin with a password |
+| `GET /api/admins` | every admin: `{id, name, created_at, has_password}`; one without a password is locked out, until they use a reset's link |
+| `POST /api/admins/{id}/reset` | another admin's password taken away and every session of theirs ended → `201`, the reset as `GET /api/invitations` shows it, and its `link`, replacing an earlier reset. One's own is `400`: it goes through `PUT /api/me/password`, with the current one |
+| `GET /api/invitations` | the links that still work, newest first: `{id, kind, name, by, created_at, expires_at}`. `kind` is `invitation` or `reset`; `name` is who it is for, `""` for an invitation whose invitee chooses; `by` is who made it, `""` from the command line |
+| `POST /api/invitations` | `{name}`, or `""` for one the invitee chooses → `201`, the invitation and its `link`, which no other answer carries. A name an admin has, or an invitation has, is `409`. The admin is made when the link is used |
+| `DELETE /api/invitations/{id}` | ends the link; a reset's admin stays locked out |
+| `DELETE /api/admins/{id}` | with their sessions, their reset and the invitations they made; `409` for the last admin with a password |
 
 ## A token travels in a body, never a URL
 

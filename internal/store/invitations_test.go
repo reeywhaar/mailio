@@ -2,47 +2,42 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
+	"database/sql"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"mailio/internal/store/migrations"
 )
 
-// An admin added by name has no password until they set one from the link, which lasts a day;
-// after that they are locked out until another is made.
-func TestAnInvitedAdminSetsTheirPasswordWithinADay(t *testing.T) {
+// An invitation for a name makes that admin when it is used, and not before.
+func TestAnInvitationMakesItsAdminWhenUsed(t *testing.T) {
 	st := openStore(t)
 	ctx := context.Background()
-	now := time.Unix(1_800_000_000, 0)
-	st.SetClock(func() time.Time { return now })
-	a, token, err := st.InviteAdmin(ctx, "Anna")
+	me := admin(t, st, "misha")
+	inv, token, err := st.Invite(ctx, me.ID, "Anna")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Name != "anna" || a.HasPassword || !a.InvitationExpires.Equal(now.Add(24*time.Hour)) {
-		t.Errorf("invited as %+v", a)
+	if inv.Kind != KindInvitation || inv.Name != "anna" || inv.By != "misha" {
+		t.Errorf("invited as %+v", inv)
 	}
-	if _, _, err := st.InviteAdmin(ctx, "anna"); !errors.Is(err, ErrConflict) {
-		t.Errorf("the name again: %v", err)
+	if _, _, err := st.Invite(ctx, "", "anna"); !errors.Is(err, ErrConflict) {
+		t.Errorf("the name invited again: %v", err)
 	}
-	if _, err := st.AuthenticateAdmin(ctx, "anna", ""); !errors.Is(err, ErrNotFound) {
-		t.Errorf("signed in without a password: %v", err)
+	if _, _, err := st.Invite(ctx, "", "misha"); !errors.Is(err, ErrConflict) {
+		t.Errorf("a name an admin has: %v", err)
 	}
-
-	now = now.Add(24 * time.Hour)
-	if _, err := st.AcceptInvitation(ctx, token, pw); !errors.Is(err, ErrNotFound) {
-		t.Errorf("accepted after a day: %v", err)
-	}
-	list, _ := st.Admins(ctx)
-	if len(list) != 1 || list[0].HasPassword || list[0].Invited(now) {
-		t.Errorf("not locked out: %+v", list)
+	if list, _ := st.Admins(ctx); len(list) != 1 {
+		t.Errorf("an admin before the link is used: %+v", list)
 	}
 
-	token, _, err = st.ResetAdmin(ctx, a.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := st.AcceptInvitation(ctx, token, pw); err != nil || got.ID != a.ID {
-		t.Fatalf("accepted the new one: %v, %v", got, err)
+	// A name typed on the page is not read: this one was chosen for them.
+	a, err := st.AcceptInvitation(ctx, token, "somebody", pw)
+	if err != nil || a.Name != "anna" {
+		t.Fatalf("accepted as %+v: %v", a, err)
 	}
 	if _, err := st.AuthenticateAdmin(ctx, "anna", pw); err != nil {
 		t.Errorf("the password set: %v", err)
@@ -52,16 +47,66 @@ func TestAnInvitedAdminSetsTheirPasswordWithinADay(t *testing.T) {
 	}
 }
 
+// An invitation without a name takes the one its invitee chooses, which nobody may have.
+func TestAnInvitationWithoutANameTakesTheInviteesChoice(t *testing.T) {
+	st := openStore(t)
+	ctx := context.Background()
+	admin(t, st, "misha")
+	inv, token, err := st.Invite(ctx, "", "")
+	if err != nil || inv.Name != "" || inv.By != "" {
+		t.Fatalf("invited as %+v: %v", inv, err)
+	}
+	if _, err := st.AcceptInvitation(ctx, token, "", pw); !errors.Is(err, ErrInvalid) {
+		t.Errorf("no name: %v", err)
+	}
+	if _, err := st.AcceptInvitation(ctx, token, "misha", pw); !errors.Is(err, ErrConflict) {
+		t.Errorf("a name taken: %v", err)
+	}
+	if _, err := st.AcceptInvitation(ctx, token, "langdon", "short"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a short password: %v", err)
+	}
+	a, err := st.AcceptInvitation(ctx, token, "Langdon", pw)
+	if err != nil || a.Name != "langdon" {
+		t.Errorf("accepted after the refusals as %+v: %v", a, err)
+	}
+}
+
+// An invitation lasts a day: then its link is dead, it leaves the list, and its name is free.
+func TestAnInvitationLapsesAfterADay(t *testing.T) {
+	st := openStore(t)
+	ctx := context.Background()
+	now := time.Unix(1_800_000_000, 0)
+	st.SetClock(func() time.Time { return now })
+	inv, token, _ := st.Invite(ctx, "", "anna")
+	if !inv.ExpiresAt.Equal(now.Add(24 * time.Hour)) {
+		t.Errorf("expires at %v", inv.ExpiresAt)
+	}
+	now = now.Add(24 * time.Hour)
+	if _, err := st.AcceptInvitation(ctx, token, "", pw); !errors.Is(err, ErrNotFound) {
+		t.Errorf("accepted after a day: %v", err)
+	}
+	if list, _ := st.Invitations(ctx); len(list) != 0 {
+		t.Errorf("still listed: %+v", list)
+	}
+	if _, _, err := st.Invite(ctx, "", "anna"); err != nil {
+		t.Errorf("the name again: %v", err)
+	}
+}
+
 // A reset takes the password away and signs the admin out at once; a second reset replaces the
-// first link.
+// first link, and using the link sets the password again.
 func TestAResetLocksAnAdminOutUntilTheyUseTheLink(t *testing.T) {
 	st := openStore(t)
 	ctx := context.Background()
-	a := admin(t, st, "anna")
+	me := admin(t, st, "misha")
+	a, _ := st.CreateAdmin(ctx, "anna", pw)
 	st.CreateSession(ctx, "cookie", a.ID, Client{})
-	first, _, err := st.ResetAdmin(ctx, a.ID)
+	inv, first, err := st.ResetAdmin(ctx, me.ID, a.ID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if inv.Kind != KindReset || inv.Name != "anna" || inv.By != "misha" {
+		t.Errorf("reset as %+v", inv)
 	}
 	if _, err := st.AuthenticateAdmin(ctx, "anna", pw); !errors.Is(err, ErrNotFound) {
 		t.Errorf("the old password outlived the reset: %v", err)
@@ -69,30 +114,31 @@ func TestAResetLocksAnAdminOutUntilTheyUseTheLink(t *testing.T) {
 	if _, err := st.SessionByToken(ctx, "cookie"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("the session outlived the reset: %v", err)
 	}
-	second, _, _ := st.ResetAdmin(ctx, a.ID)
-	if _, err := st.AcceptInvitation(ctx, first, pw); !errors.Is(err, ErrNotFound) {
+	_, second, _ := st.ResetAdmin(ctx, "", a.ID)
+	if _, err := st.AcceptInvitation(ctx, first, "", pw); !errors.Is(err, ErrNotFound) {
 		t.Errorf("the replaced link: %v", err)
 	}
-	if _, err := st.AcceptInvitation(ctx, second, "short"); !errors.Is(err, ErrInvalid) {
-		t.Errorf("a short password: %v", err)
+	if got, err := st.AcceptInvitation(ctx, second, "", "a new password"); err != nil || got.ID != a.ID {
+		t.Fatalf("accepted as %+v: %v", got, err)
 	}
-	if _, err := st.AcceptInvitation(ctx, second, pw); err != nil {
-		t.Errorf("the link was spent by a refusal: %v", err)
+	if _, err := st.AuthenticateAdmin(ctx, "anna", "a new password"); err != nil {
+		t.Errorf("the new password: %v", err)
 	}
-	if _, _, err := st.ResetAdmin(ctx, "ad_nobody"); !errors.Is(err, ErrNotFound) {
+	if _, _, err := st.ResetAdmin(ctx, "", "ad_nobody"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("nobody: %v", err)
 	}
 }
 
-// A revoked invitation's link is dead, and the admin stays, locked out.
-func TestARevokedInvitationLeavesTheAdminLockedOut(t *testing.T) {
+// A revoked reset's link is dead, and the admin stays, locked out.
+func TestARevokedResetLeavesTheAdminLockedOut(t *testing.T) {
 	st := openStore(t)
 	ctx := context.Background()
-	a, token, _ := st.InviteAdmin(ctx, "anna")
-	if err := st.RevokeInvitation(ctx, a.ID); err != nil {
+	a := admin(t, st, "anna")
+	inv, token, _ := st.ResetAdmin(ctx, "", a.ID)
+	if err := st.RevokeInvitation(ctx, inv.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.RevokeInvitation(ctx, a.ID); !errors.Is(err, ErrNotFound) {
+	if err := st.RevokeInvitation(ctx, inv.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("revoked twice: %v", err)
 	}
 	if _, err := st.InvitationFor(ctx, token); !errors.Is(err, ErrNotFound) {
@@ -109,28 +155,76 @@ func TestTheLastAdminWhoCanSignInStays(t *testing.T) {
 	st := openStore(t)
 	ctx := context.Background()
 	me := admin(t, st, "misha")
-	st.InviteAdmin(ctx, "anna")
+	anna, _ := st.CreateAdmin(ctx, "anna", pw)
+	st.ResetAdmin(ctx, me.ID, anna.ID)
 	if err := st.DeleteAdmin(ctx, me.ID); !errors.Is(err, ErrConflict) {
 		t.Errorf("deleting the only one with a password: %v", err)
 	}
-
-	st = openStore(t)
-	st.InviteAdmin(ctx, "anna")
+	st.ResetAdmin(ctx, anna.ID, me.ID)
 	if has, _ := st.HasAdmin(ctx); has {
-		t.Error("an invited admin counts as somebody who can sign in")
+		t.Error("locked-out admins count as somebody who can sign in")
 	}
 }
 
-// An admin link given an invited name sets that admin's password and ends the invitation.
-func TestAnAdminLinkEndsAnInvitation(t *testing.T) {
+// Deleting an admin ends the invitations they made, and an admin link given a reset admin's name
+// ends the reset.
+func TestInvitationsEndWithTheirAdmins(t *testing.T) {
 	st := openStore(t)
 	ctx := context.Background()
-	a, token, _ := st.InviteAdmin(ctx, "anna")
-	link, _, _ := st.CreateAdminLink(ctx)
-	if got, err := st.UseAdminLink(ctx, link, "anna", pw); err != nil || got.ID != a.ID {
-		t.Fatalf("admin link: %v, %v", got, err)
+	me := admin(t, st, "misha")
+	anna, _ := st.CreateAdmin(ctx, "anna", pw)
+	_, made, _ := st.Invite(ctx, anna.ID, "")
+	if err := st.DeleteAdmin(ctx, anna.ID); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := st.InvitationFor(ctx, token); !errors.Is(err, ErrNotFound) {
-		t.Errorf("the invitation outlived the password: %v", err)
+	if _, err := st.InvitationFor(ctx, made); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an invitation outlived who made it: %v", err)
+	}
+
+	boris, _ := st.CreateAdmin(ctx, "boris", pw)
+	_, reset, _ := st.ResetAdmin(ctx, me.ID, boris.ID)
+	link, _, _ := st.CreateAdminLink(ctx)
+	if _, err := st.UseAdminLink(ctx, link, "boris", pw); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.InvitationFor(ctx, reset); !errors.Is(err, ErrNotFound) {
+		t.Errorf("the reset outlived the password: %v", err)
+	}
+}
+
+// A link made before invitations stood apart was always an admin's, made without a password: it
+// comes over as that admin's reset, and still works.
+func TestAnEarlierLinkBecomesItsAdminsReset(t *testing.T) {
+	dir := t.TempDir()
+	ctx := context.Background()
+	raw, err := sql.Open("sqlite", filepath.Join(dir, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrations.RunBefore(ctx, raw, "20261129123357_invitations"); err != nil {
+		t.Fatal(err)
+	}
+	hash := sha256.Sum256([]byte("an earlier token"))
+	expires := time.Now().Add(time.Hour).Unix()
+	if _, err := raw.Exec(`INSERT INTO admins (id, name, password_hash, created_at) VALUES ('ad_01anna', 'anna', '', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`INSERT INTO admin_invitations (admin_id, token_hash, created_at, expires_at) VALUES ('ad_01anna', ?, 0, ?)`,
+		hash[:], expires); err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+
+	st, err := Open(dir)
+	if err != nil {
+		t.Fatalf("the database does not open: %v", err)
+	}
+	defer st.Close()
+	inv, err := st.InvitationFor(ctx, "an earlier token")
+	if err != nil || inv.Kind != KindReset || inv.Name != "anna" {
+		t.Fatalf("came over as %+v: %v", inv, err)
+	}
+	if a, err := st.AcceptInvitation(ctx, "an earlier token", "", pw); err != nil || a.Name != "anna" {
+		t.Errorf("accepted as %+v: %v", a, err)
 	}
 }

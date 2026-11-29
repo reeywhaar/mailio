@@ -72,6 +72,7 @@ export function AdminLink({ token }: { token: string }) {
   const [live, setLive] = useState<boolean | null>(null);
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  const [again, setAgain] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -101,8 +102,10 @@ export function AdminLink({ token }: { token: string }) {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    const problem = newPasswordProblem(password, again);
+    setError(problem);
+    if (problem) return;
     setBusy(true);
-    setError("");
     try {
       await spendAdminLink(token, name, password);
       leaveFor("/");
@@ -130,17 +133,18 @@ export function AdminLink({ token }: { token: string }) {
           onChange={(e) => setName(e.target.value)}
           autoFocus
         />
-        <TextField
-          name="password"
-          type="password"
-          autoComplete="new-password"
-          placeholder="Password, at least 8 characters"
-          className="w-full"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
+        <NewPassword
+          password={password}
+          again={again}
+          onPassword={setPassword}
+          onAgain={setAgain}
         />
         {error ? <p className="text-sm text-accent">{error}</p> : null}
-        <Button type="submit" variant="solid" disabled={busy || !live}>
+        <Button
+          type="submit"
+          variant="solid"
+          disabled={busy || !live || !name.trim() || !password || !again}
+        >
           Save and sign in
         </Button>
       </form>
@@ -149,28 +153,30 @@ export function AdminLink({ token }: { token: string }) {
 }
 
 /**
- * What an invitation's link opens: the admin it is for sets their password, and is signed in, as an
- * admin link signs in.
+ * What an invitation's link opens, a new admin's and a reset's alike. Whether it works, and what it
+ * is for, is asked before anybody types a password into it; a name is asked for only when the link
+ * has none. Using it signs in, as an admin link does.
  */
 export function Invitation({ token }: { token: string }) {
-  // The name the link is for, "" while it is checked, null when it is dead.
-  const [name, setName] = useState<string | null>("");
+  // What the link is for; undefined while it is asked, null when it works no longer.
+  const [link, setLink] = useState<
+    Awaited<ReturnType<typeof checkInvitation>> | null | undefined
+  >(undefined);
+  const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  const [again, setAgain] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!token) {
-      setName(null);
+      setLink(null);
       return;
     }
-    checkInvitation(token).then(
-      (inv) => setName(inv.name),
-      () => setName(null),
-    );
+    checkInvitation(token).then(setLink, () => setLink(null));
   }, [token]);
 
-  if (name === null) {
+  if (link === null) {
     return (
       <Shell title={<Wordmark />}>
         <p className="text-sm text-muted">
@@ -180,13 +186,17 @@ export function Invitation({ token }: { token: string }) {
       </Shell>
     );
   }
+  if (link === undefined) return <Shell title={<Wordmark />}>{null}</Shell>;
 
+  const asksName = link.name === "";
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    const problem = newPasswordProblem(password, again);
+    setError(problem);
+    if (problem) return;
     setBusy(true);
-    setError("");
     try {
-      await acceptInvitation(token, password);
+      await acceptInvitation(token, asksName ? name : "", password);
       leaveFor("/");
     } catch (err) {
       setError(messageOf(err));
@@ -195,35 +205,111 @@ export function Invitation({ token }: { token: string }) {
   };
 
   return (
-    <Shell title="Set your password">
+    <Shell
+      title={link.kind === "reset" ? "Set a new password" : "Set your password"}
+    >
+      {asksName ? (
+        <p className="text-sm text-muted">
+          A name nobody here has, and a password: what you sign in with.
+        </p>
+      ) : null}
       <form className="flex flex-col gap-3" onSubmit={submit}>
-        {/* The name these are the credentials of, which a password manager saves with the
-            password. Read-only and dressed as disabled: a disabled field is left out of the form,
-            and a password manager passes it over. */}
-        <TextField
-          name="name"
-          autoComplete="username"
-          aria-label="Name"
-          readOnly
-          className="w-full read-only:cursor-default read-only:bg-fill read-only:text-muted read-only:focus:border-line"
-          value={name}
-        />
-        <TextField
-          name="password"
-          type="password"
-          autoComplete="new-password"
-          placeholder="Password, at least 8 characters"
-          className="w-full"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          autoFocus
+        {asksName ? (
+          <TextField
+            name="name"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder="Name"
+            aria-label="Name"
+            className="w-full"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            autoFocus
+          />
+        ) : (
+          // The name these are the credentials of, which a password manager saves with the
+          // password. Read-only and dressed as disabled: a disabled field is left out of the
+          // form, and a password manager passes it over.
+          <TextField
+            name="name"
+            autoComplete="username"
+            aria-label="Name"
+            readOnly
+            className="w-full read-only:cursor-default read-only:bg-fill read-only:text-muted read-only:focus:border-line"
+            value={link.name}
+          />
+        )}
+        <NewPassword
+          password={password}
+          again={again}
+          onPassword={setPassword}
+          onAgain={setAgain}
+          autoFocus={!asksName}
         />
         {error ? <p className="text-sm text-accent">{error}</p> : null}
-        <Button type="submit" variant="solid" disabled={busy || !name}>
+        <Button
+          type="submit"
+          variant="solid"
+          disabled={busy || (asksName && !name.trim()) || !password || !again}
+        >
           Save and sign in
         </Button>
       </form>
     </Shell>
+  );
+}
+
+/** What the server refuses anything shorter than. */
+const PASSWORD_MIN = 8;
+
+/** What is wrong with a new password typed twice. Only the page can compare: the server gets one. */
+function newPasswordProblem(password: string, again: string) {
+  if (password.length < PASSWORD_MIN) {
+    return `A password needs at least ${PASSWORD_MIN} characters.`;
+  }
+  if (password !== again) return "The two passwords do not match.";
+  return "";
+}
+
+/** A new password, and again, so a typo is caught before it is the only way in. */
+function NewPassword({
+  password,
+  again,
+  onPassword,
+  onAgain,
+  autoFocus,
+}: {
+  password: string;
+  again: string;
+  onPassword: (v: string) => void;
+  onAgain: (v: string) => void;
+  autoFocus?: boolean;
+}) {
+  return (
+    <>
+      <TextField
+        name="password"
+        type="password"
+        autoComplete="new-password"
+        placeholder={`Password, at least ${PASSWORD_MIN} characters`}
+        aria-label="Password"
+        className="w-full"
+        value={password}
+        onChange={(e) => onPassword(e.target.value)}
+        autoFocus={autoFocus}
+      />
+      <TextField
+        name="again"
+        type="password"
+        autoComplete="new-password"
+        placeholder="The password again"
+        aria-label="The password again"
+        className="w-full"
+        value={again}
+        onChange={(e) => onAgain(e.target.value)}
+      />
+    </>
   );
 }
 

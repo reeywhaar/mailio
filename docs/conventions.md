@@ -21,7 +21,7 @@ One name per thing, in identifiers, the API, the docs and the interface.
 | catch-all | what a domain does with mail for an address nobody has: reject, drop, forward, junk | `Unknown`, `domains.unknown` |
 | admin | a name and a password that sign in to the admin interface; never an account | `Admin`, `admins` |
 | admin link | the one-time link that makes an admin | `AdminLink`, `admin_links` |
-| invitation | an admin's one-day link to set their own password, made when they are added or their password is reset | `Invitation`, `admin_invitations` |
+| invitation | a one-day link somebody sets an admin's password from: a new admin's, under a name given or one they choose, or a reset's | `Invitation`, `invitations` |
 | address | `local@domain`, lowercased | `address.Address` |
 | tag | what follows the `+` in an address | `Tag` |
 
