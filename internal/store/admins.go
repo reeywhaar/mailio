@@ -135,6 +135,15 @@ func (s *Store) AdminByID(ctx context.Context, id string) (*Admin, error) {
 	return adminWhere(ctx, s.reader, "id = ?", id)
 }
 
+// AdminByName returns one admin, by a name read as sign-in reads it.
+func (s *Store) AdminByName(ctx context.Context, name string) (*Admin, error) {
+	name, err := AdminName(name)
+	if err != nil {
+		return nil, err
+	}
+	return adminWhere(ctx, s.reader, "name = ?", name)
+}
+
 // Admins returns every admin, by name.
 func (s *Store) Admins(ctx context.Context) ([]Admin, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT `+adminColumns+` FROM admins ORDER BY name`)

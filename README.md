@@ -141,6 +141,8 @@ and the same login.
 ```sh
 mailio serve                                   # the server; the image's default
 mailio admin reset                             # a new admin link
+mailio admin reset <name>                      # a new invitation for that admin, their password gone
+mailio admin invite <name>                     # an admin added by name, and their invitation
 mailio import maildir <dir> <address>...       # mail from a Maildir, sorted to its recipients
 mailio version
 ```

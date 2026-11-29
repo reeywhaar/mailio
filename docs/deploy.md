@@ -143,6 +143,8 @@ docker exec mailio mailio admin reset
 ```
 
 prints a new link. A link works once, for a day, and each new one ends the one before.
+`mailio admin reset <name>` resets that one admin instead, as Reset password… does, and
+`mailio admin invite <name>` adds one, as Add admin does; each prints the invitation's link.
 
 This is the one place a token is logged: the startup line is the only way into a fresh instance.
 
