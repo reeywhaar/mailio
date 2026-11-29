@@ -16,11 +16,20 @@ import (
 
 // Admin is somebody who may sign in to the admin interface: a name and a password. An admin is
 // not an account and has no address, so the first one can exist before any domain does.
+//
+// An admin added by name, or whose password another admin reset, has no password until they set
+// one from their invitation, and is locked out once it lapses unused.
 type Admin struct {
-	ID        string
-	Name      string
-	CreatedAt time.Time
+	ID          string
+	Name        string
+	CreatedAt   time.Time
+	HasPassword bool
+	// InvitationExpires is when their invitation's link stops working, zero when there is none.
+	InvitationExpires time.Time
 }
+
+// Invited reports whether the admin has an invitation that still works.
+func (a *Admin) Invited(now time.Time) bool { return a.InvitationExpires.After(now) }
 
 // adminNamePattern keeps a name something to type at a sign-in form, and never an address: an
 // admin who looks like a mailbox invites the belief that it is one.
@@ -35,17 +44,21 @@ func AdminName(raw string) (string, error) {
 	return name, nil
 }
 
-const adminColumns = `id, name, created_at`
+const adminColumns = `id, name, created_at, password_hash <> '',
+	coalesce((SELECT expires_at FROM admin_invitations i WHERE i.admin_id = admins.id), 0)`
 
-func scanAdmin(row interface{ Scan(...any) error }) (*Admin, error) {
+func scanAdmin(row interface{ Scan(...any) error }, extra ...any) (*Admin, error) {
 	var (
-		a       Admin
-		created int64
+		a                   Admin
+		created, invitation int64
 	)
-	if err := row.Scan(&a.ID, &a.Name, &created); err != nil {
+	if err := row.Scan(append([]any{&a.ID, &a.Name, &created, &a.HasPassword, &invitation}, extra...)...); err != nil {
 		return nil, err
 	}
 	a.CreatedAt = fromUnix(created)
+	if invitation > 0 {
+		a.InvitationExpires = fromUnix(invitation)
+	}
 	return &a, nil
 }
 
@@ -100,15 +113,11 @@ func (s *Store) AuthenticateAdmin(ctx context.Context, name, password string) (*
 		bcrypt.CompareHashAndPassword(decoyHash, []byte(password))
 		return nil, ErrNotFound
 	}
-	var (
-		hash    string
-		a       Admin
-		created int64
-	)
-	err = s.reader.QueryRowContext(ctx,
-		`SELECT password_hash, `+adminColumns+` FROM admins WHERE name = ?`, name).
-		Scan(&hash, &a.ID, &a.Name, &created)
-	if errors.Is(err, sql.ErrNoRows) {
+	var hash string
+	a, err := scanAdmin(s.reader.QueryRowContext(ctx,
+		`SELECT `+adminColumns+`, password_hash FROM admins WHERE name = ?`, name), &hash)
+	// An admin without a password is refused as a missing one is, in the same time.
+	if errors.Is(err, sql.ErrNoRows) || err == nil && hash == "" {
 		bcrypt.CompareHashAndPassword(decoyHash, []byte(password))
 		return nil, ErrNotFound
 	}
@@ -118,8 +127,7 @@ func (s *Store) AuthenticateAdmin(ctx context.Context, name, password string) (*
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
 		return nil, ErrNotFound
 	}
-	a.CreatedAt = fromUnix(created)
-	return &a, nil
+	return a, nil
 }
 
 // AdminByID returns one admin.
@@ -145,11 +153,11 @@ func (s *Store) Admins(ctx context.Context) ([]Admin, error) {
 	return out, rows.Err()
 }
 
-// HasAdmin reports whether anybody can sign in to the admin interface. Nothing else decides
-// whether serve prints an admin link at startup.
+// HasAdmin reports whether anybody can sign in to the admin interface: an admin with a password.
+// Nothing else decides whether serve prints an admin link at startup.
 func (s *Store) HasAdmin(ctx context.Context) (bool, error) {
 	var n int
-	err := s.reader.QueryRowContext(ctx, `SELECT count(*) FROM admins`).Scan(&n)
+	err := s.reader.QueryRowContext(ctx, `SELECT count(*) FROM admins WHERE password_hash <> ''`).Scan(&n)
 	return n > 0, err
 }
 
@@ -188,13 +196,17 @@ func setAdminPassword(ctx context.Context, tx *sql.Tx, id, hash, keep string) er
 		`DELETE FROM sessions WHERE admin_id = ? AND id_hash <> ?`, id, hashToken(keep)); err != nil {
 		return fmt.Errorf("set admin password: %w", err)
 	}
+	// A password set any way ends the invitation to set one.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM admin_invitations WHERE admin_id = ?`, id); err != nil {
+		return fmt.Errorf("set admin password: %w", err)
+	}
 	return nil
 }
 
-// DeleteAdmin removes an admin and their sessions.
+// DeleteAdmin removes an admin, their sessions and their invitation.
 //
-// The last admin stays. `mailio admin reset` would let somebody back in, but a click should not
-// be what makes that necessary.
+// The last admin who can sign in stays. `mailio admin reset` would let somebody back in, but a
+// click should not be what makes that necessary.
 func (s *Store) DeleteAdmin(ctx context.Context, id string) error {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
@@ -206,11 +218,12 @@ func (s *Store) DeleteAdmin(ctx context.Context, id string) error {
 		return err
 	}
 	var others int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM admins WHERE id <> ?`, id).Scan(&others); err != nil {
+	if err := tx.QueryRowContext(ctx,
+		`SELECT count(*) FROM admins WHERE id <> ? AND password_hash <> ''`, id).Scan(&others); err != nil {
 		return fmt.Errorf("delete admin: %w", err)
 	}
 	if others == 0 {
-		return Conflict("That is the only admin. Add another first.")
+		return Conflict("That is the only admin who can sign in. Add another first, and wait for them to set a password.")
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM admins WHERE id = ?`, id); err != nil {
 		return fmt.Errorf("delete admin: %w", err)

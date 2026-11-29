@@ -57,7 +57,13 @@ const misha: Account = {
   credentials: [],
 };
 
-const me: AdminT = { id: "ad_1", name: "misha", created_at: 1 };
+const me: AdminT = {
+  id: "ad_1",
+  name: "misha",
+  created_at: 1,
+  has_password: true,
+  invitation_expires_at: null,
+};
 
 const exampleOrg: Domain = {
   id: "dm_1",
@@ -848,31 +854,40 @@ test("the defaults are changed in their dialog, keeping the relay", async () => 
   );
 });
 
-test("an admin is added in a dialog with a name and a password", async () => {
+test("an admin is added by name, and the dialog then shows the link they set their password from", async () => {
+  const link = "https://mail.example.org/password#t0k3n";
   const { sent } = routes({
     "POST /api/admins": () => ({
-      body: { id: "ad_2", name: "anna", created_at: 2 },
+      body: {
+        id: "ad_2",
+        name: "anna",
+        created_at: 2,
+        has_password: false,
+        invitation_expires_at: 3,
+        invitation: { link, expires_at: 3 },
+      },
     }),
   });
   mount();
   fireEvent.click(await screen.findByRole("button", { name: "Add admin" }));
   const d = within(dialog("Add an admin"));
+  expect(d.queryByLabelText("Password")).toBeNull();
   fireEvent.change(d.getByLabelText("Name"), { target: { value: "anna" } });
-  fireEvent.change(d.getByLabelText("Password"), {
-    target: { value: "long enough" },
-  });
-  fireEvent.click(d.getByRole("button", { name: "Add" }));
+  fireEvent.click(d.getByRole("button", { name: "Invite" }));
 
-  await waitFor(() =>
-    expect(screen.queryByRole("dialog", { name: "Add an admin" })).toBeNull(),
+  const shown = within(
+    await screen.findByRole("dialog", { name: "Invitation" }),
   );
+  expect(shown.getByText(link)).toBeTruthy();
   expect(writes(sent)).toEqual([
-    {
-      method: "POST",
-      path: "/api/admins",
-      body: { name: "anna", password: "long enough" },
-    },
+    { method: "POST", path: "/api/admins", body: { name: "anna" } },
   ]);
+  // The link is shown once, so the Done a stuttered click on Invite lands on is ignored.
+  await settle();
+  fireEvent.click(shown.getByRole("button", { name: "Done" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "Invitation" })).toBeNull(),
+  );
 });
 
 const here: Session = {
@@ -968,37 +983,56 @@ test("your own password takes the current one and the new one twice, from the Pa
   ]);
 });
 
-test("each admin's row has its own commands, a new password for another and a delete for each", async () => {
-  const anna: AdminT = { id: "ad_2", name: "anna", created_at: 2 };
+test("each admin's row has its own commands: a reset, a revoke while invited, a new link when locked out, and a delete for each", async () => {
+  const anna: AdminT = { ...me, id: "ad_2", name: "anna" };
+  const boris: AdminT = {
+    ...me,
+    id: "ad_3",
+    name: "boris",
+    has_password: false,
+    invitation_expires_at: 3,
+  };
+  const carl: AdminT = {
+    ...boris,
+    id: "ad_4",
+    name: "carl",
+    invitation_expires_at: null,
+  };
+  const link = "https://mail.example.org/password#n3w";
   const { sent } = routes({
-    "GET /api/admins": () => ({ body: [me, anna] }),
-    "PATCH /api/admins/ad_2": () => ({ body: anna }),
+    "GET /api/admins": () => ({ body: [me, anna, boris, carl] }),
+    "POST /api/admins/ad_2/invitation": () => ({
+      status: 201,
+      body: { link, expires_at: 3 },
+    }),
   });
   mount();
   const admins = within(await screen.findByRole("list", { name: "Admins" }));
   const row = (name: string) => within(admins.getByText(name).closest("li")!);
   // Your own password is the Password section's, and the row opens nothing.
   expect(
-    row("misha").queryByRole("button", { name: "New password…" }),
+    row("misha").queryByRole("button", { name: /Reset|New link/ }),
   ).toBeNull();
   expect(row("misha").getByRole("button", { name: "Delete…" })).toBeTruthy();
   expect(admins.queryByRole("button", { name: /^misha/ })).toBeNull();
+  // Invited, a revoke; locked out, a new link.
+  expect(row("boris").getByText("Invited")).toBeTruthy();
+  expect(row("boris").queryByRole("button", { name: "New link…" })).toBeNull();
+  expect(row("boris").getByRole("button", { name: "Revoke…" })).toBeTruthy();
+  expect(row("carl").getByText("Locked out")).toBeTruthy();
+  expect(row("carl").getByRole("button", { name: "New link…" })).toBeTruthy();
+  expect(row("carl").queryByRole("button", { name: "Revoke…" })).toBeNull();
 
-  fireEvent.click(row("anna").getByRole("button", { name: "New password…" }));
-  const d = within(dialog("anna"));
-  fireEvent.change(d.getByPlaceholderText("Password, at least 8 characters"), {
-    target: { value: "long enough" },
-  });
-  fireEvent.click(d.getByRole("button", { name: "Save" }));
-  await waitFor(() =>
-    expect(writes(sent)).toEqual([
-      {
-        method: "PATCH",
-        path: "/api/admins/ad_2",
-        body: { password: "long enough" },
-      },
-    ]),
+  fireEvent.click(row("anna").getByRole("button", { name: "Reset password…" }));
+  const d = within(dialog("Reset password"));
+  fireEvent.click(d.getByRole("button", { name: "Reset" }));
+  const shown = within(
+    await screen.findByRole("dialog", { name: "Invitation" }),
   );
+  expect(shown.getByText(link)).toBeTruthy();
+  expect(writes(sent)).toEqual([
+    { method: "POST", path: "/api/admins/ad_2/invitation", body: undefined },
+  ]);
 });
 
 test("the mail server says when the DNS API last failed, publishing or renewing", async () => {

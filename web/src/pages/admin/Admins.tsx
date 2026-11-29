@@ -3,26 +3,30 @@ import { useQuery } from "@tanstack/react-query";
 
 import {
   changePassword,
-  createAdmin,
   deleteAdmin,
+  inviteAdmin,
   listSessions,
+  resetAdmin,
+  revokeInvitation,
   revokeOtherSessions,
   revokeSession,
-  setAdminPassword,
   type Admin,
+  type Invitation,
 } from "@app/api/admin";
 import { Button } from "@app/components/Button";
+import { CopyBlock } from "@app/components/CopyBlock";
 import { Dialog } from "@app/components/Dialog";
 import { Field } from "@app/components/Field";
 import { TextField } from "@app/components/TextField";
 import { leaveFor } from "@app/leave";
 import {
   DeleteButton,
+  Facts,
   Item,
-  PasswordField,
   Section,
   useDraft,
   useSave,
+  useSettling,
   when,
 } from "@app/pages/admin/shared";
 
@@ -30,9 +34,10 @@ import {
 const PASSWORD_MIN = 8;
 
 /**
- * Who may sign in here: a name and a password each, and never an account. Each row has its own
- * commands: another admin a new password or a delete, you a delete, your own password being the
- * Password section's.
+ * Who may sign in here: a name and a password each, and never an account. An admin is added by
+ * name and sets their own password from an invitation's link; another admin's password is reset
+ * the same way, and whoever lets a link lapse is locked out until there is a new one. Your own
+ * password is the Password section's.
  */
 export function Admins({ admins, me }: { admins: Admin[]; me: Admin }) {
   const [adding, setAdding] = useState(false);
@@ -49,18 +54,41 @@ export function Admins({ admins, me }: { admins: Admin[]; me: Admin }) {
       >
         {admins.map((a) => {
           const you = a.id === me.id;
+          const invited = a.invitation_expires_at;
           return (
             <Item
               key={a.id}
               title={a.name}
-              meta={you ? "you" : undefined}
+              meta={
+                you
+                  ? "you"
+                  : invited
+                    ? "Invited"
+                    : a.has_password
+                      ? undefined
+                      : "Locked out"
+              }
               actions={
                 <>
-                  {you ? null : (
+                  {you || invited ? null : (
                     <Button onClick={() => setResetting(a.id)}>
-                      New password…
+                      {a.has_password ? "Reset password…" : "New link…"}
                     </Button>
                   )}
+                  {invited ? (
+                    <DeleteButton
+                      label="Revoke…"
+                      what="invitation"
+                      title="Revoke the invitation?"
+                      confirm="Revoke"
+                      facts={[
+                        ["Name", a.name],
+                        ["Expires", when(invited)],
+                      ]}
+                      note="Its link stops working, and they are locked out until there is a new one: New link…, on their row."
+                      onDelete={() => revokeInvitation(a.id)}
+                    />
+                  ) : null}
                   <DeleteButton
                     what="admin"
                     facts={[["Name", a.name]]}
@@ -80,12 +108,13 @@ export function Admins({ admins, me }: { admins: Admin[]; me: Admin }) {
       </ul>
       <AddAdminDialog open={adding} onClose={() => setAdding(false)} />
       {admin ? (
-        <AdminDialog open admin={admin} onClose={() => setResetting(null)} />
+        <ResetDialog open admin={admin} onClose={() => setResetting(null)} />
       ) : null}
     </Section>
   );
 }
 
+/** A name, then the link that admin sets their own password from. */
 function AddAdminDialog({
   open,
   onClose,
@@ -94,59 +123,70 @@ function AddAdminDialog({
   onClose: () => void;
 }) {
   const { save, busy, error } = useSave();
-  const [draft, setDraft] = useDraft(open, () => ({ name: "", password: "" }));
+  const [name, setName] = useDraft(open, () => "");
+  const [made, setMade] = useDraft<(Admin & { invitation: Invitation }) | null>(
+    open,
+    () => null,
+  );
+  const settling = useSettling(made);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (await save(() => createAdmin(draft.name, draft.password))) onClose();
+    await save(async () => setMade(await inviteAdmin(name)));
   };
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      title="Add an admin"
+      title={made ? "Invitation" : "Add an admin"}
       footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button
-            type="submit"
-            form="add-admin"
-            variant="solid"
-            disabled={busy || !draft.name.trim() || !draft.password}
-          >
-            Add
+        made ? (
+          <Button variant="solid" onClick={() => !settling() && onClose()}>
+            Done
           </Button>
-        </>
+        ) : (
+          <>
+            <Button onClick={onClose}>Cancel</Button>
+            <Button
+              type="submit"
+              form="add-admin"
+              variant="solid"
+              disabled={busy || !name.trim()}
+            >
+              Invite
+            </Button>
+          </>
+        )
       }
     >
-      <form id="add-admin" className="flex flex-col gap-3" onSubmit={submit}>
-        <Field label="Name">
-          <TextField
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            data-autofocus
-            value={draft.name}
-            onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-          />
-        </Field>
-        <Field label="Password">
-          <PasswordField
-            value={draft.password}
-            onChange={(password) => setDraft({ ...draft, password })}
-          />
-        </Field>
-        <p className="text-sm text-muted">
-          Hand the name and password to whoever it is for: only the hash is
-          kept.
-        </p>
-        {error ? <p className="text-sm text-accent">{error}</p> : null}
-      </form>
+      {made ? (
+        <ShownInvitation name={made.name} invitation={made.invitation} />
+      ) : (
+        <form id="add-admin" className="flex flex-col gap-3" onSubmit={submit}>
+          <Field label="Name">
+            <TextField
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              data-autofocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </Field>
+          <p className="text-sm text-muted">
+            They set their own password from a link, good for a day.
+          </p>
+          {error ? <p className="text-sm text-accent">{error}</p> : null}
+        </form>
+      )}
     </Dialog>
   );
 }
 
-/** Another admin: a new password for them, held until Save. */
-function AdminDialog({
+/**
+ * Another admin's password taken away, or a link for one locked out, asked first and then shown.
+ * Taking it away is at once: a reset is for a password somebody else may know.
+ */
+function ResetDialog({
   open,
   admin,
   onClose,
@@ -156,38 +196,73 @@ function AdminDialog({
   onClose: () => void;
 }) {
   const { save, busy, error } = useSave();
-  const [password, setPassword] = useDraft(open, () => "");
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (await save(() => setAdminPassword(admin.id, password))) onClose();
-  };
+  const [made, setMade] = useDraft<Invitation | null>(open, () => null);
+  const settling = useSettling(made);
+  const reset = admin.has_password;
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      title={admin.name}
+      title={made ? "Invitation" : reset ? "Reset password" : "New link"}
       footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button
-            type="submit"
-            form="admin"
-            variant="solid"
-            disabled={busy || !password}
-          >
-            Save
+        made ? (
+          <Button variant="solid" onClick={() => !settling() && onClose()}>
+            Done
           </Button>
-        </>
+        ) : (
+          <>
+            <Button onClick={onClose}>Cancel</Button>
+            <Button
+              variant={reset ? "danger" : "solid"}
+              disabled={busy}
+              onClick={() =>
+                void save(async () => setMade(await resetAdmin(admin.id)))
+              }
+            >
+              {reset ? "Reset" : "Make link"}
+            </Button>
+          </>
+        )
       }
     >
-      <form id="admin" className="flex flex-col gap-3" onSubmit={submit}>
-        <Field label="New password">
-          <PasswordField value={password} onChange={setPassword} />
-        </Field>
-        <p className="text-sm text-muted">They are signed out everywhere.</p>
-        {error ? <p className="text-sm text-accent">{error}</p> : null}
-      </form>
+      {made ? (
+        <ShownInvitation name={admin.name} invitation={made} />
+      ) : (
+        <div className="flex flex-col gap-3">
+          <Facts items={[["Name", admin.name]]} />
+          <p className="text-sm text-muted">
+            {reset
+              ? "Their password stops working now, and they are signed out everywhere. They set a new one from a link good for a day."
+              : "A link good for a day to set their password from."}
+          </p>
+          {error ? <p className="text-sm text-accent">{error}</p> : null}
+        </div>
+      )}
     </Dialog>
+  );
+}
+
+/** A link just made, shown once: only its hash is kept. */
+function ShownInvitation({
+  name,
+  invitation,
+}: {
+  name: string;
+  invitation: Invitation;
+}) {
+  return (
+    <div className="flex flex-col gap-3">
+      <CopyBlock rows={[{ label: "Link", value: invitation.link }]} />
+      <Facts
+        items={[
+          ["Name", name],
+          ["Expires", when(invitation.expires_at)],
+        ]}
+      />
+      <p className="text-sm text-muted">
+        Whoever opens it sets this admin&apos;s password. It is shown only now.
+      </p>
+    </div>
   );
 }
 

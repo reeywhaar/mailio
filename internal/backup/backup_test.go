@@ -98,11 +98,15 @@ func TestOnlyContentCountsAsAChange(t *testing.T) {
 	still("an admin link", func() (err error) { link, _, err = st.CreateAdminLink(ctx); return })
 	var admin *store.Admin
 	moved("spending it", func() (err error) { admin, err = st.UseAdminLink(ctx, link, "misha", "correct horse"); return })
-	still("a sign-in", func() error { _, err := st.CreateSession(ctx, "token", admin.ID, store.Client{UserAgent: "curl/8"}); return err })
+	curl := store.Client{UserAgent: "curl/8"}
+	still("a sign-in", func() error { _, err := st.CreateSession(ctx, "token", admin.ID, curl); return err })
 	moved("an admin's password", func() error { return st.SetAdminPassword(ctx, admin.ID, "battery staple", "token") })
 	var other *store.Admin
 	moved("another admin", func() (err error) { other, err = st.CreateAdmin(ctx, "anna", "correct horse"); return })
 	moved("an admin deleted", func() error { return st.DeleteAdmin(ctx, other.ID) })
+	moved("an invited admin", func() (err error) { other, _, err = st.InviteAdmin(ctx, "boris"); return })
+	still("revoking the invitation", func() error { return st.RevokeInvitation(ctx, other.ID) })
+	moved("a reset", func() (err error) { _, _, err = st.ResetAdmin(ctx, other.ID); return })
 
 	var d *store.Domain
 	moved("a domain", func() (err error) { d, err = st.CreateDomain(ctx, "example.net"); return })

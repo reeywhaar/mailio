@@ -155,6 +155,35 @@ func signIn(t *testing.T, h *harness) *harness {
 	return h
 }
 
+// invited is another browser, signed in as name by accepting an invitation h made.
+func (h *harness) invited(name, password string) *harness {
+	h.t.Helper()
+	code, a := h.do("POST", "/api/admins", map[string]any{"name": name})
+	if code != http.StatusCreated {
+		h.t.Fatalf("invite %s: %d %v", name, code, a)
+	}
+	other := h.fresh()
+	if code, body := other.do("POST", "/api/invitation", map[string]any{"token": tokenOf(h.t, a["invitation"]), "password": password}); code != http.StatusNoContent {
+		h.t.Fatalf("accept as %s: %d %v", name, code, body)
+	}
+	return other
+}
+
+// tokenOf reads the token out of an invitation's link.
+func tokenOf(t *testing.T, invitation any) string {
+	t.Helper()
+	inv, _ := invitation.(map[string]any)
+	s, _ := inv["link"].(string)
+	if inv["expires_at"] == nil {
+		t.Errorf("no expiry in %v", invitation)
+	}
+	token, ok := strings.CutPrefix(s, "http://mail.example.com/password#")
+	if !ok || token == "" {
+		t.Fatalf("not an invitation's link: %v", invitation)
+	}
+	return token
+}
+
 func TestAnAdminLinkIsCheckedThenSpentAndSignsIn(t *testing.T) {
 	h := newHarness(t)
 	token, _, _ := h.st.CreateAdminLink(context.Background())
@@ -228,7 +257,8 @@ func TestEveryAdminRouteNeedsASession(t *testing.T) {
 		{"DELETE", "/api/accounts/ac_x/mail"}, {"DELETE", "/api/queue/1"},
 		{"POST", "/api/accounts/ac_x/credentials"}, {"DELETE", "/api/accounts/ac_x/credentials/cr_x"},
 		{"POST", "/api/accounts/ac_x/credentials/cr_x/reset"},
-		{"GET", "/api/admins"}, {"POST", "/api/admins"}, {"PATCH", "/api/admins/ad_x"}, {"DELETE", "/api/admins/ad_x"},
+		{"GET", "/api/admins"}, {"POST", "/api/admins"}, {"DELETE", "/api/admins/ad_x"},
+		{"POST", "/api/admins/ad_x/invitation"}, {"DELETE", "/api/admins/ad_x/invitation"},
 		{"GET", "/api/relays"}, {"POST", "/api/relays"}, {"PUT", "/api/relays/rl_x"}, {"DELETE", "/api/relays/rl_x"},
 		{"POST", "/api/relays/rl_x/test"}, {"GET", "/api/settings"}, {"PUT", "/api/settings"}, {"GET", "/api/queue"},
 		{"GET", "/api/me"}, {"DELETE", "/api/session"},
@@ -275,38 +305,109 @@ func TestAnAdminManagesDomainsAndAccounts(t *testing.T) {
 	}
 }
 
-func TestAnAdminManagesAdmins(t *testing.T) {
+// An admin is added by name, without a password. The link in the answer is the only copy, and
+// using it sets the password and signs them in.
+func TestAnAdminInvitesAnotherWhoSetsTheirOwnPassword(t *testing.T) {
 	h := signedIn(t)
-	code, a := h.do("POST", "/api/admins", map[string]any{"name": "anna", "password": "correct horse"})
-	if code != http.StatusCreated || a["name"] != "anna" {
-		t.Fatalf("create: %d %v", code, a)
+	code, a := h.do("POST", "/api/admins", map[string]any{"name": "Anna"})
+	if code != http.StatusCreated || a["name"] != "anna" || a["has_password"] != false || a["invitation_expires_at"] == nil {
+		t.Fatalf("invite: %d %v", code, a)
 	}
-	if code, _ := h.do("POST", "/api/admins", map[string]any{"name": "ANNA", "password": "correct horse"}); code != http.StatusConflict {
+	token := tokenOf(t, a["invitation"])
+	if code, _ := h.do("POST", "/api/admins", map[string]any{"name": "anna"}); code != http.StatusConflict {
 		t.Errorf("a name taken: %d", code)
 	}
-	if len(h.list("/api/admins")) != 2 {
-		t.Error("the list does not have both")
+	list := h.list("/api/admins")
+	if len(list) != 2 {
+		t.Fatalf("admins: %v", list)
+	}
+	for _, l := range list {
+		if l["invitation"] != nil {
+			t.Errorf("a link in the list: %v", l)
+		}
 	}
 
-	// Anna signs in elsewhere, and a new password ends that session.
 	anna := h.fresh()
-	if code, _ := anna.do("POST", "/api/session", map[string]any{"name": "anna", "password": "correct horse"}); code != http.StatusNoContent {
-		t.Fatalf("anna signs in: %d", code)
+	if code, body := anna.do("POST", "/api/invitation/check", map[string]any{"token": token}); code != http.StatusOK || body["name"] != "anna" {
+		t.Errorf("check: %d %v", code, body)
 	}
-	id := a["id"].(string)
-	if code, _ := h.do("PATCH", "/api/admins/"+id, map[string]any{"password": "a new password"}); code != http.StatusOK {
-		t.Fatalf("password: %d", code)
+	if code, _ := anna.do("POST", "/api/session", map[string]any{"name": "anna", "password": ""}); code != http.StatusUnauthorized {
+		t.Errorf("signed in without a password: %d", code)
 	}
-	if code, _ := anna.do("GET", "/api/me", nil); code != http.StatusUnauthorized {
-		t.Errorf("anna's session outlived her password: %d", code)
+	if code, _ := anna.do("POST", "/api/invitation", map[string]any{"token": token, "password": "short"}); code != http.StatusBadRequest {
+		t.Errorf("a short password: %d", code)
+	}
+	if code, _ := anna.do("POST", "/api/invitation", map[string]any{"token": token, "password": "correct horse"}); code != http.StatusNoContent {
+		t.Fatalf("accept after a refusal: %d", code)
+	}
+	code, me := anna.do("GET", "/api/me", nil)
+	if code != http.StatusOK || me["name"] != "anna" || me["has_password"] != true || me["invitation_expires_at"] != nil {
+		t.Errorf("signed in as: %d %v", code, me)
+	}
+	if code, _ := h.fresh().do("POST", "/api/invitation", map[string]any{"token": token, "password": "correct horse"}); code != http.StatusNotFound {
+		t.Errorf("accepted twice: %d", code)
+	}
+	if !strings.Contains(h.log.String(), `"msg":"password refused","ip":"127.0.0.1","via":"admin invitation"`) {
+		t.Errorf("no fail2ban line for the spent invitation in:\n%s", h.log.String())
 	}
 
+	id := a["id"].(string)
 	if code, _ := h.do("DELETE", "/api/admins/"+id, nil); code != http.StatusNoContent {
 		t.Errorf("delete: %d", code)
 	}
-	_, me := h.do("GET", "/api/me", nil)
+	if code, _ := anna.do("GET", "/api/me", nil); code != http.StatusUnauthorized {
+		t.Errorf("anna outlived her deletion: %d", code)
+	}
+	_, me = h.do("GET", "/api/me", nil)
 	if code, _ := h.do("DELETE", "/api/admins/"+me["id"].(string), nil); code != http.StatusConflict {
 		t.Errorf("deleting the last admin: %d", code)
+	}
+}
+
+// Resetting another admin's password signs them out and locks them out until they use the new
+// link; revoking it leaves them locked out. One's own is not reset here.
+func TestAnAdminResetsAnothersPasswordWithALink(t *testing.T) {
+	h := signedIn(t)
+	anna := h.invited("anna", "correct horse")
+	_, me := anna.do("GET", "/api/me", nil)
+	id := me["id"].(string)
+
+	code, inv := h.do("POST", "/api/admins/"+id+"/invitation", nil)
+	if code != http.StatusCreated {
+		t.Fatalf("reset: %d %v", code, inv)
+	}
+	if code, _ := anna.do("GET", "/api/me", nil); code != http.StatusUnauthorized {
+		t.Errorf("anna's session outlived the reset: %d", code)
+	}
+	if code, _ := anna.do("POST", "/api/session", map[string]any{"name": "anna", "password": "correct horse"}); code != http.StatusUnauthorized {
+		t.Errorf("anna's old password outlived the reset: %d", code)
+	}
+	if code, _ := h.do("DELETE", "/api/admins/"+id+"/invitation", nil); code != http.StatusNoContent {
+		t.Errorf("revoke: %d", code)
+	}
+	if code, _ := h.do("DELETE", "/api/admins/"+id+"/invitation", nil); code != http.StatusNotFound {
+		t.Errorf("revoked twice: %d", code)
+	}
+	if code, _ := anna.do("POST", "/api/invitation/check", map[string]any{"token": tokenOf(t, inv)}); code != http.StatusNotFound {
+		t.Errorf("the revoked link: %d", code)
+	}
+	for _, a := range h.list("/api/admins") {
+		if a["id"] == id && (a["has_password"] != false || a["invitation_expires_at"] != nil) {
+			t.Errorf("not locked out: %v", a)
+		}
+	}
+
+	_, inv = h.do("POST", "/api/admins/"+id+"/invitation", nil)
+	if code, _ := anna.do("POST", "/api/invitation", map[string]any{"token": tokenOf(t, inv), "password": "a new password"}); code != http.StatusNoContent {
+		t.Errorf("accept the new link: %d", code)
+	}
+
+	_, me = h.do("GET", "/api/me", nil)
+	if code, _ := h.do("POST", "/api/admins/"+me["id"].(string)+"/invitation", nil); code != http.StatusBadRequest {
+		t.Errorf("resetting your own: %d", code)
+	}
+	if code, _ := h.do("POST", "/api/admins/nope/invitation", nil); code != http.StatusBadRequest {
+		t.Errorf("a malformed id: %d", code)
 	}
 }
 
@@ -316,10 +417,6 @@ func TestYourOwnNewPasswordTakesTheCurrentOneAndKeepsThisSession(t *testing.T) {
 	elsewhere := h.fresh()
 	if code, _ := elsewhere.do("POST", "/api/session", map[string]any{"name": "misha", "password": "correct horse"}); code != http.StatusNoContent {
 		t.Fatalf("sign in elsewhere: %d", code)
-	}
-	_, me := h.do("GET", "/api/me", nil)
-	if code, _ := h.do("PATCH", "/api/admins/"+me["id"].(string), map[string]any{"password": "a new password"}); code != http.StatusBadRequest {
-		t.Errorf("your own without the current one: %d", code)
 	}
 	if code, _ := h.do("PUT", "/api/me/password", map[string]any{"current": "wrong guess", "password": "a new password"}); code != http.StatusBadRequest {
 		t.Errorf("a wrong current one: %d", code)
@@ -391,8 +488,7 @@ func TestAnAdminSeesAndSignsOutTheirSessions(t *testing.T) {
 		t.Errorf("still signed in elsewhere after everywhere else: %d", code)
 	}
 
-	h.do("POST", "/api/admins", map[string]any{"name": "anna", "password": "another horse"})
-	anna := signIn("anna", "another horse")
+	anna := h.invited("anna", "another horse")
 	theirs := anna.list("/api/sessions")[0]["id"].(string)
 	if code, _ := h.do("DELETE", "/api/sessions/"+theirs, nil); code != http.StatusNotFound {
 		t.Errorf("another admin's session: %d", code)

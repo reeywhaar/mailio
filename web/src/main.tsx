@@ -10,10 +10,10 @@ import "@app/main.css";
 import { ApiError } from "@app/api/transport";
 import { leaveFor } from "@app/leave";
 import { Admin } from "@app/pages/Admin";
-import { AdminLink, SignIn } from "@app/pages/Login";
+import { AdminLink, Invitation, SignIn } from "@app/pages/Login";
 
 /**
- * Three pages, told apart by path. The server answers every path that is not /api or a file with
+ * Four pages, told apart by path. The server answers every path that is not /api or a file with
  * this one document.
  */
 function page() {
@@ -23,6 +23,10 @@ function page() {
       "token",
     );
     return <AdminLink token={token ?? ""} />;
+  }
+  // An invitation's link, for a new admin and a reset alike: the token is the whole fragment.
+  if (path === "/password") {
+    return <Invitation token={window.location.hash.slice(1)} />;
   }
   if (path === "/login") return <SignIn />;
 

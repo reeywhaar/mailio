@@ -40,6 +40,7 @@ import { Browser, findChromium, waitFor } from "../cdp.mjs";
 import {
   accounts,
   admin,
+  admins,
   aliases,
   domains,
   host,
@@ -290,6 +291,25 @@ await api("POST", "/api/admin-link", {
   token: decodeURIComponent(token),
   ...admin,
 });
+
+for (const a of admins) {
+  const made = await api("POST", "/api/admins", { name: a.name });
+  if (!a.password) continue;
+  // Not through api(), which would keep the cookie this answers with: the page is robert's.
+  const res = await fetch(BASE + "/api/invitation", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      token: made.invitation.link.split("#")[1],
+      password: a.password,
+    }),
+  });
+  if (!res.ok)
+    die(
+      `accepting ${a.name}'s invitation answered ${res.status}`,
+      await res.text(),
+    );
+}
 
 const relayID = {};
 for (const r of relays)

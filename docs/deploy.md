@@ -152,6 +152,18 @@ Everything after `#` stays in the browser; no request carries it. Caddy's access
 every URL whole, query included, so a `?token=` would sit in it, live, until somebody used the
 link. The page posts the token in a body instead.
 
+## Every other admin sets their own password from an invitation
+
+Add admin takes a name and answers with a link, `https://mail.example.com/password#…`, good for a
+day and shown only to the admin who made it. Whoever opens it sets that admin's password and is
+signed in. Resetting another admin's password is the same link: their password stops working and
+their sessions end at once, for a password somebody else may know. One path serves both, so a
+link says nothing about which it is, and its token is the fragment, as the admin link's is.
+
+A link that lapses unused leaves the admin locked out until another admin makes a new one. Only
+admins with a password count as a way in: the last of them cannot be deleted, and with none the
+startup line offers an admin link again.
+
 ## Every wrong password is one line, for fail2ban
 
 mailio bans nobody itself. Each refused password is logged as
@@ -162,8 +174,8 @@ mailio bans nobody itself. Each refused password is logged as
 
 and fail2ban, reading the container's log as a file, does the banning. `via` says where the
 password was tried: `admin`, at sign-in or as the current one when changing one's own, `imap`,
-`submission`, or `admin link` for a link that is used,
-expired or made up, since a token is a password too. Every one is the same line, so one filter and
+`submission`, or `admin link` and `admin invitation` for a link that is used, revoked, expired or
+made up, since a token is a password too. Every one is the same line, so one filter and
 one jail cover all of them.
 
 ```ini
@@ -466,8 +478,8 @@ only hand over one more archive.
 
 The loop looks every half hour and sends only when something was written since the last archive
 the agent accepted: a domain, an account, a credential, a relay, an admin, the defaults.
-Saving what is already there is not a change. Sessions and admin links are the process noticing
-itself and do not count either.
+Saving what is already there is not a change. Sessions, admin links and revoked invitations are
+the process noticing itself and do not count either.
 
 A restart sends one archive, because a process that has just started may be on a volume nobody
 has a copy of yet. There is no heartbeat: an instance nobody touched sends nothing, and whether

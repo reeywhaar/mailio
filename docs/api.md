@@ -1,6 +1,6 @@
 # API
 
-JSON over HTTP, for the admin interface. Every route but the first four needs an admin's session
+JSON over HTTP, for the admin interface. Every route but the first six needs an admin's session
 cookie; without one it answers `401`. Accounts never sign in here: an admin has a name, not an
 address. See [addresses.md](addresses.md).
 
@@ -12,6 +12,8 @@ CSRF defense; the `SameSite=Lax` cookie is the other.
 | `GET /healthz` | `204` when the database answers |
 | `POST /api/admin-link/check` | `{token}` → `{expires_at}` for a live link, `404` otherwise |
 | `POST /api/admin-link` | `{token, name, password}` → makes an admin or resets one, signs in |
+| `POST /api/invitation/check` | `{token}` → `{name, expires_at}` for a live invitation, `404` otherwise |
+| `POST /api/invitation` | `{token, password}` → sets the invited admin's password, signs in |
 | `POST /api/session` | `{name, password}` → signs an admin in |
 | `DELETE /api/session` | signs out |
 | `GET /api/me` | the signed-in admin |
@@ -43,15 +45,16 @@ CSRF defense; the `SameSite=Lax` cookie is the other.
 | `GET /api/queue` | what is waiting to be sent, a row per recipient, each with its `message_id` and `release_at`, the time a held message goes, or null |
 | `DELETE /api/queue/{message_id}` | unschedules a held message, for every recipient, and takes it out of its sender's Scheduled. `409` for one being sent |
 | `POST /api/queue/retry` | send the queue now |
-| `GET /api/admins` | every admin |
-| `POST /api/admins` | `{name, password}` |
-| `PATCH /api/admins/{id}` | `{password}`, another admin's, who is signed out everywhere. One's own is `400`: it goes through `PUT /api/me/password`, with the current one |
-| `DELETE /api/admins/{id}` | `409` for the last admin |
+| `GET /api/admins` | every admin: `{id, name, created_at, has_password, invitation_expires_at}`, the last null without a live invitation; an admin with neither a password nor one is locked out |
+| `POST /api/admins` | `{name}` → `201`, the admin, without a password, and `invitation: {link, expires_at}`, the link to set one from, which no other answer carries |
+| `POST /api/admins/{id}/invitation` | another admin's password taken away and every session of theirs ended → `201 {link, expires_at}`, a link replacing any earlier one. One's own is `400`: it goes through `PUT /api/me/password`, with the current one |
+| `DELETE /api/admins/{id}/invitation` | ends the link, leaving the admin locked out; `404` without a live one |
+| `DELETE /api/admins/{id}` | `409` for the last admin with a password |
 
 ## A token travels in a body, never a URL
 
-A proxy in front of mailio logs every URL it forwards. Checking an admin link is a `POST` for that
-reason, though it changes nothing.
+A proxy in front of mailio logs every URL it forwards. Checking an admin link or an invitation is a
+`POST` for that reason, though it changes nothing.
 
 ## A refusal is a code and a sentence
 

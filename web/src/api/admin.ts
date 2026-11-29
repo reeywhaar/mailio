@@ -215,12 +215,21 @@ export type AccountChange = {
   junk_days?: number | null;
 };
 
-/** Somebody who signs in here: a name, not an address, and never an account. */
+/**
+ * Somebody who signs in here: a name, not an address, and never an account. One without a
+ * password sets it from an invitation whose link works until invitation_expires_at, and is locked
+ * out when there is none.
+ */
 export type Admin = {
   id: string;
   name: string;
   created_at: number;
+  has_password: boolean;
+  invitation_expires_at: number | null;
 };
+
+/** A link just made for an admin to set their own password from, shown once. */
+export type Invitation = { link: string; expires_at: number };
 
 export const getMe = () => request<Admin>("/api/me");
 
@@ -329,12 +338,32 @@ export const deleteCredential = (accountID: string, id: string) =>
 
 export const listAdmins = () => request<Admin[]>("/api/admins");
 
-export const createAdmin = (name: string, password: string) =>
-  request<Admin>("/api/admins", { method: "POST", body: { name, password } });
+/** Adds an admin by name, without a password. */
+export const inviteAdmin = (name: string) =>
+  request<Admin & { invitation: Invitation }>("/api/admins", {
+    method: "POST",
+    body: { name },
+  });
 
-/** Another admin's password; one's own goes through changePassword, with the current one. */
-export const setAdminPassword = (id: string, password: string) =>
-  request<Admin>(`/api/admins/${id}`, { method: "PATCH", body: { password } });
+/** Takes another admin's password away, signs them out, and makes a new link. */
+export const resetAdmin = (id: string) =>
+  request<Invitation>(`/api/admins/${id}/invitation`, { method: "POST" });
+
+/** Kills an admin's link; without a password they stay locked out. */
+export const revokeInvitation = (id: string) =>
+  request<void>(`/api/admins/${id}/invitation`, { method: "DELETE" });
+
+export const checkInvitation = (token: string) =>
+  request<{ name: string; expires_at: number }>("/api/invitation/check", {
+    method: "POST",
+    body: { token },
+  });
+
+export const acceptInvitation = (token: string, password: string) =>
+  request<void>("/api/invitation", {
+    method: "POST",
+    body: { token, password },
+  });
 
 /** The signed-in admin's own password, the current one first. Other sessions are signed out. */
 export const changePassword = (current: string, password: string) =>

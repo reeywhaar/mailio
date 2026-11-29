@@ -85,11 +85,19 @@ func credentialJSON(u *store.Account, p *store.Credential) map[string]any {
 	}
 }
 
-func adminJSON(a *store.Admin) map[string]any {
+// adminJSON shows whether an admin can sign in: with a password, or not yet, from an invitation
+// whose link works until invitation_expires_at, or not at all, locked out.
+func (s *Server) adminJSON(a *store.Admin) map[string]any {
+	var invited any
+	if a.Invited(s.st.Now()) {
+		invited = a.InvitationExpires.Unix()
+	}
 	return map[string]any{
-		"id":         a.ID,
-		"name":       a.Name,
-		"created_at": a.CreatedAt.Unix(),
+		"id":                    a.ID,
+		"name":                  a.Name,
+		"created_at":            a.CreatedAt.Unix(),
+		"has_password":          a.HasPassword,
+		"invitation_expires_at": invited,
 	}
 }
 
@@ -619,53 +627,9 @@ func (s *Server) listAdmins(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]map[string]any, len(list))
 	for i := range list {
-		out[i] = adminJSON(&list[i])
+		out[i] = s.adminJSON(&list[i])
 	}
 	writeJSON(w, http.StatusOK, out)
-}
-
-func (s *Server) createAdmin(w http.ResponseWriter, r *http.Request) {
-	var req credentials
-	if !decode(w, r, &req) {
-		return
-	}
-	a, err := s.st.CreateAdmin(r.Context(), req.Name, req.Password)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.log.Info("admin created", "admin", a.ID, "by", adminOf(r).ID)
-	writeJSON(w, http.StatusCreated, adminJSON(a))
-}
-
-// updateAdmin sets a password and signs that admin out everywhere but here.
-func (s *Server) updateAdmin(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r, ids.Admin)
-	if !ok {
-		return
-	}
-	var req struct {
-		Password string `json:"password"`
-	}
-	if !decode(w, r, &req) {
-		return
-	}
-	// One's own goes with the current one, which this route does not ask for.
-	if id == adminOf(r).ID {
-		refuse(w, http.StatusBadRequest, CodeInvalid, "Your own password is changed with the current one, at PUT /api/me/password.")
-		return
-	}
-	if err := s.st.SetAdminPassword(r.Context(), id, req.Password, sessionOf(r)); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.log.Info("admin password changed", "admin", id, "by", adminOf(r).ID)
-	a, err := s.st.AdminByID(r.Context(), id)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, adminJSON(a))
 }
 
 func (s *Server) deleteAdmin(w http.ResponseWriter, r *http.Request) {

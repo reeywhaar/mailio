@@ -22,7 +22,6 @@ import { Dialog } from "@app/components/Dialog";
 import { Field } from "@app/components/Field";
 import { TextField } from "@app/components/TextField";
 import { leaveFor } from "@app/leave";
-import { generatePassword } from "@app/password";
 
 /**
  * One press against the server, from a dialog: busy while it runs, the server's sentence when it
@@ -254,32 +253,6 @@ export function DeleteButton({
         </div>
       </Dialog>
     </>
-  );
-}
-
-/**
- * Shown, not masked: it is typed or generated to be copied, to whoever it is for. Named by the
- * Field around it.
- */
-export function PasswordField({
-  value,
-  onChange,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-}) {
-  return (
-    <span className="flex gap-2">
-      <TextField
-        placeholder="Password, at least 8 characters"
-        autoComplete="off"
-        spellCheck={false}
-        className="min-w-0 flex-1 font-mono"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      />
-      <Button onClick={() => onChange(generatePassword())}>Generate</Button>
-    </span>
   );
 }
 

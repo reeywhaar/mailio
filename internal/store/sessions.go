@@ -36,8 +36,8 @@ type Client struct {
 // readable ever contains something replayable, and ID is a hash of that again: what a list shows
 // and a sign-out names.
 type Session struct {
-	ID         string
-	AdminID    string
+	ID      string
+	AdminID string
 	// IP and UserAgent are as of LastSeenAt.
 	IP         string
 	UserAgent  string

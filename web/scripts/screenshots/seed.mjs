@@ -1,4 +1,4 @@
-// What the screenshots show: an admin, two domains, their accounts and aliases, a relay, and some
+// What the screenshots show: admins, two domains, their accounts and aliases, a relay, and some
 // mail in the accounts.
 //
 // Invented, all of it, for people out of Dan Brown's novels. Adding an account, an alias or a
@@ -27,6 +27,13 @@ export const admin = {
   name: "robert",
   password: "a password nobody will ever type",
 };
+
+// Other admins, added by name: one who has set a password from the invitation, one whose
+// invitation is still open.
+export const admins = [
+  { name: "sophie", password: "another password nobody types" },
+  { name: "teabing" },
+];
 
 // Relays to send through, the first the default for every domain.
 export const relays = [

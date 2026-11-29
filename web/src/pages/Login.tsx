@@ -1,6 +1,12 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
-import { checkAdminLink, signIn, spendAdminLink } from "@app/api/admin";
+import {
+  acceptInvitation,
+  checkAdminLink,
+  checkInvitation,
+  signIn,
+  spendAdminLink,
+} from "@app/api/admin";
 import { messageOf } from "@app/api/transport";
 import { Button } from "@app/components/Button";
 import { TextField } from "@app/components/TextField";
@@ -135,6 +141,87 @@ export function AdminLink({ token }: { token: string }) {
         />
         {error ? <p className="text-sm text-accent">{error}</p> : null}
         <Button type="submit" variant="solid" disabled={busy || !live}>
+          Save and sign in
+        </Button>
+      </form>
+    </Shell>
+  );
+}
+
+/**
+ * What an invitation's link opens: the admin it is for sets their password, and is signed in, as an
+ * admin link signs in.
+ */
+export function Invitation({ token }: { token: string }) {
+  // The name the link is for, "" while it is checked, null when it is dead.
+  const [name, setName] = useState<string | null>("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!token) {
+      setName(null);
+      return;
+    }
+    checkInvitation(token).then(
+      (inv) => setName(inv.name),
+      () => setName(null),
+    );
+  }, [token]);
+
+  if (name === null) {
+    return (
+      <Shell title={<Wordmark />}>
+        <p className="text-sm text-muted">
+          That invitation has been used, revoked or has expired. Ask an admin
+          for a new one.
+        </p>
+      </Shell>
+    );
+  }
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await acceptInvitation(token, password);
+      leaveFor("/");
+    } catch (err) {
+      setError(messageOf(err));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Shell title="Set your password">
+      <form className="flex flex-col gap-3" onSubmit={submit}>
+        <p className="text-sm">
+          <span className="text-muted">Name</span> {name}
+        </p>
+        {/* For a password manager, which saves the name with the password it finds beside it. */}
+        <input
+          name="name"
+          autoComplete="username"
+          readOnly
+          tabIndex={-1}
+          aria-hidden="true"
+          className="sr-only"
+          value={name}
+        />
+        <TextField
+          name="password"
+          type="password"
+          autoComplete="new-password"
+          placeholder="Password, at least 8 characters"
+          className="w-full"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoFocus
+        />
+        {error ? <p className="text-sm text-accent">{error}</p> : null}
+        <Button type="submit" variant="solid" disabled={busy || !name}>
           Save and sign in
         </Button>
       </form>
