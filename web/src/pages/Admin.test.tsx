@@ -15,6 +15,7 @@ import type {
   Relay,
   Session,
   Settings,
+  Try,
 } from "@app/api/admin";
 import { Admin } from "@app/pages/Admin";
 import { fakeServer } from "@app/test/server";
@@ -116,6 +117,8 @@ function routes(over: Parameters<typeof fakeServer>[0] = {}) {
         dns_api: true,
         staging: false,
         certificate: null,
+        published: null,
+        renewed: null,
       },
     }),
     "GET /api/relays": () => ({ body: [] }),
@@ -994,6 +997,48 @@ test("each admin's row has its own commands, a new password for another and a de
       },
     ]),
   );
+});
+
+test("the mail server says when the DNS API last failed, publishing or renewing", async () => {
+  const published: Try = {
+    at: 1_800_000_000,
+    error: "dns api: connection refused",
+  };
+  routes({
+    "GET /api/mail": () => ({
+      body: {
+        host: "mail.example.org",
+        dns_api: true,
+        staging: false,
+        certificate: { issuer: "letsencrypt", not_after: 1_810_000_000 },
+        published,
+        renewed: { at: 1_800_000_000, error: "acme: rate limited" },
+      },
+    }),
+  });
+  mount();
+  expect(
+    await screen.findByText("Failed: dns api: connection refused"),
+  ).toBeTruthy();
+  expect(screen.getByText("Renewal failed: acme: rate limited")).toBeTruthy();
+});
+
+test("the mail server says the DNS API works after it last published", async () => {
+  routes({
+    "GET /api/mail": () => ({
+      body: {
+        host: "mail.example.org",
+        dns_api: true,
+        staging: false,
+        certificate: null,
+        published: { at: 1_800_000_000, error: null },
+        renewed: null,
+      },
+    }),
+  });
+  mount();
+  expect(await screen.findByText("Working")).toBeTruthy();
+  expect(screen.queryByText(/failed/i)).toBeNull();
 });
 
 test("a record DNS serves otherwise is marked on the row and in the dialog, with what was found", async () => {

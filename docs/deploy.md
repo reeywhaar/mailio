@@ -291,7 +291,8 @@ For `MAILIO_MAIL_HOST`, kept in the database and swapped in without a restart. W
 `MAILIO_DNS_API_URL`, it comes from Let's Encrypt, proved through a DNS record the API writes, and
 is renewed once a third of its life is left. DNS rather than HTTP because port 80 is Caddy's and
 the mail ports cannot answer a challenge. Without a DNS API it stays self-signed: other servers
-deliver over it all the same, and mail clients warn.
+deliver over it all the same, and mail clients warn. A renewal that failed shows under the
+certificate in the Mail server card, with its error and when, until one works.
 
 ## Defaults, and each domain's own
 
@@ -318,6 +319,10 @@ mailio publishes them at start, every ten minutes, and right after a domain or t
 change, **rewriting them to its own each time**: managing a domain's mail records is mailio's job,
 so whatever else was there is replaced. Other records on the domain are left alone, a site
 verification among them.
+
+**Whether the DNS API answers is its own row** in the Mail server card: Working, or the error the
+last publish ended with, and when. A domain's records can still check OK while the API is down,
+since the check asks DNS rather than the API, and DNS serves what was published before.
 
 **MX is set outside mailio,** pointing at `MAILIO_MAIL_HOST`.
 

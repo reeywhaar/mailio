@@ -26,6 +26,7 @@ import (
 	"mailio/internal/imapd"
 	"mailio/internal/outbound"
 	"mailio/internal/smtpd"
+	"mailio/internal/status"
 	"mailio/internal/store"
 )
 
@@ -74,9 +75,12 @@ func serveCmd() *cobra.Command {
 				dnsStatus = keeper
 			}
 
+			// How publishing the records and renewing the certificate last went, both through the
+			// DNS API, for the admin interface to show; logged as well, as each happens.
+			var published, renewed status.Last
 			admin := &http.Server{
 				Addr:              app.ListenAddr,
-				Handler:           api.New(cfg, log, st, mailService{mgr, sender}, dnsStatus, web(log)),
+				Handler:           api.New(cfg, log, st, mailService{mgr, sender, &published, &renewed}, dnsStatus, web(log)),
 				ReadHeaderTimeout: 10 * time.Second,
 			}
 			imap := imapd.New(st, log)
@@ -100,7 +104,9 @@ func serveCmd() *cobra.Command {
 			var dnsAPI *dnsapi.Client
 			if cfg.UsesDNSAPI() {
 				dnsAPI = dnsapi.New(cfg.DNSAPI)
-				background.Go(func() { (&certs.ACME{M: mgr, API: dnsAPI, Directory: acme.LetsEncryptURL}).Run(ctx) })
+				background.Go(func() {
+					(&certs.ACME{M: mgr, API: dnsAPI, Directory: acme.LetsEncryptURL, Tried: &renewed}).Run(ctx)
+				})
 			}
 			switch {
 			case cfg.Staging:
@@ -109,7 +115,7 @@ func serveCmd() *cobra.Command {
 				log.Warn("no DNS API: publish the DNS records shown in the admin interface by hand, and the mail ports keep a self-signed certificate")
 			}
 			if !cfg.Staging {
-				background.Go(func() { keepDNS(ctx, st, dnsAPI, keeper, cfg.MailHost, log) })
+				background.Go(func() { keepDNS(ctx, st, dnsAPI, keeper, &published, cfg.MailHost, log) })
 			}
 
 			errc := make(chan error, 5)
@@ -198,11 +204,15 @@ func sweep(ctx context.Context, st *store.Store, log *slog.Logger) {
 
 // mailService is the running mail server, as the admin interface sees it.
 type mailService struct {
-	certs  *certs.Manager
-	sender *outbound.Sender
+	certs     *certs.Manager
+	sender    *outbound.Sender
+	published *status.Last
+	renewed   *status.Last
 }
 
 func (m mailService) Certificate() *store.Certificate { return m.certs.Current() }
+func (m mailService) Published() status.Try           { return m.published.Get() }
+func (m mailService) Renewed() status.Try             { return m.renewed.Get() }
 func (m mailService) TestRelay(ctx context.Context, r *store.Relay) error {
 	return m.sender.TestRelay(ctx, r)
 }
@@ -225,12 +235,15 @@ func (k dnsKeeper) Changed() {
 // keepDNS publishes the domains' records through the DNS API when there is one, then checks what
 // DNS serves for them: at start, every ten minutes, and right after a change in the admin
 // interface, so a new domain's DKIM key is out within seconds.
-func keepDNS(ctx context.Context, st *store.Store, api *dnsapi.Client, k dnsKeeper, host string, log *slog.Logger) {
+func keepDNS(ctx context.Context, st *store.Store, api *dnsapi.Client, k dnsKeeper, published *status.Last, host string, log *slog.Logger) {
 	t := time.NewTicker(10 * time.Minute)
 	defer t.Stop()
 	for {
 		if api != nil {
 			n, err := dnssync.Sync(ctx, st, api, host, log)
+			if ctx.Err() == nil {
+				published.Done(time.Now(), err)
+			}
 			if err != nil && ctx.Err() == nil {
 				log.Error("publishing dns records failed", "error", err)
 			}

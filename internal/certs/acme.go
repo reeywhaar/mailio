@@ -17,6 +17,7 @@ import (
 	"golang.org/x/crypto/acme"
 
 	"mailio/internal/dnsapi"
+	"mailio/internal/status"
 	"mailio/internal/store"
 )
 
@@ -27,6 +28,8 @@ type ACME struct {
 	M         *Manager
 	API       *dnsapi.Client
 	Directory string
+	// Tried is told how each attempt went, for the admin interface, when it is set.
+	Tried *status.Last
 }
 
 // Run renews whenever the certificate is self-signed or has a third of its life left, checking
@@ -35,10 +38,14 @@ func (a *ACME) Run(ctx context.Context) {
 	for {
 		wait := 12 * time.Hour
 		if a.due() {
-			if err := a.Obtain(ctx); err != nil {
-				if ctx.Err() != nil {
-					return
-				}
+			err := a.Obtain(ctx)
+			if ctx.Err() != nil {
+				return
+			}
+			if a.Tried != nil {
+				a.Tried.Done(time.Now(), err)
+			}
+			if err != nil {
 				a.M.log.Error("getting a certificate from Let's Encrypt failed", "host", a.M.host, "error", err)
 				wait = time.Hour
 			}

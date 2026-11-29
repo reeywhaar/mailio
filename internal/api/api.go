@@ -18,6 +18,7 @@ import (
 	"mailio/internal/config"
 	"mailio/internal/dnscheck"
 	"mailio/internal/dnssync"
+	"mailio/internal/status"
 	"mailio/internal/store"
 )
 
@@ -36,6 +37,10 @@ type Mail interface {
 	Certificate() *store.Certificate
 	TestRelay(ctx context.Context, r *store.Relay) error
 	Wake()
+	// Published and Renewed are how publishing the records and renewing the certificate, both
+	// through the DNS API, last went.
+	Published() status.Try
+	Renewed() status.Try
 }
 
 // DNS is what the admin interface asks of the records each domain should have. Nil in tests about

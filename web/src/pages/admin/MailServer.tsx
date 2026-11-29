@@ -1,7 +1,13 @@
 import type { ReactNode } from "react";
 
-import type { Account, MailStatus } from "@app/api/admin";
-import { Facts, Section, sizeText, stored } from "@app/pages/admin/shared";
+import type { Account, MailStatus, Try } from "@app/api/admin";
+import {
+  Facts,
+  Section,
+  sizeText,
+  stored,
+  when,
+} from "@app/pages/admin/shared";
 
 /**
  * The server itself: its name, its certificate, whether DNS looks after itself, and the mail it
@@ -16,6 +22,12 @@ export function MailServer({
 }) {
   const cert = mail.certificate;
   const all = stored(accounts);
+  const certificate = !cert
+    ? "None yet"
+    : cert.issuer === "letsencrypt"
+      ? `Let's Encrypt, until ${new Date(cert.not_after * 1000).toLocaleDateString(undefined, { dateStyle: "medium" })}`
+      : "Self-signed";
+  const renewal = mail.renewed?.error ? mail.renewed : null;
   return (
     <Section title="Mail server">
       <Facts
@@ -26,13 +38,28 @@ export function MailServer({
           ["SMTP", "465, 587"],
           [
             "Certificate",
-            !cert
-              ? "None yet"
-              : cert.issuer === "letsencrypt"
-                ? `Let's Encrypt, until ${new Date(cert.not_after * 1000).toLocaleDateString(undefined, { dateStyle: "medium" })}`
-                : "Self-signed",
+            renewal ? (
+              <span className="flex flex-col">
+                {certificate}
+                <Tried label="Renewal failed" t={renewal} />
+              </span>
+            ) : (
+              certificate
+            ),
           ],
           ["DNS records", mail.dns_api ? "DNS API" : "By hand"],
+          ...(mail.dns_api && !mail.staging
+            ? ([
+                [
+                  "DNS API",
+                  mail.published ? (
+                    <Tried label="Failed" t={mail.published} />
+                  ) : (
+                    "Not tried yet"
+                  ),
+                ],
+              ] as [string, ReactNode][])
+            : []),
           ["Messages", all.messages.toLocaleString()],
           ["Size", sizeText(all.bytes)],
           ...(mail.staging
@@ -48,5 +75,21 @@ export function MailServer({
         ]}
       />
     </Section>
+  );
+}
+
+/** How a job through the DNS API last went: working, or what went wrong, and when. */
+function Tried({ label, t }: { label: string; t: Try }) {
+  return (
+    <span className="flex flex-col">
+      {t.error ? (
+        <span className="text-accent">
+          {label}: {t.error}
+        </span>
+      ) : (
+        <span>Working</span>
+      )}
+      <span className="text-xs text-faint">{when(t.at)}</span>
+    </span>
   );
 }

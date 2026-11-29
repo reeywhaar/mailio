@@ -5,18 +5,34 @@ import (
 	"strconv"
 
 	"mailio/internal/ids"
+	"mailio/internal/status"
 	"mailio/internal/store"
 )
 
 // mailStatus is what the admin interface says about the server itself.
 func (s *Server) mailStatus(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{"host": s.cfg.MailHost, "dns_api": s.cfg.UsesDNSAPI(), "staging": s.cfg.Staging, "certificate": nil}
+	out := map[string]any{"host": s.cfg.MailHost, "dns_api": s.cfg.UsesDNSAPI(), "staging": s.cfg.Staging,
+		"certificate": nil, "published": nil, "renewed": nil}
 	if s.mail != nil {
 		if c := s.mail.Certificate(); c != nil {
 			out["certificate"] = map[string]any{"issuer": c.Issuer, "not_after": c.NotAfter.Unix()}
 		}
+		out["published"] = tryJSON(s.mail.Published())
+		out["renewed"] = tryJSON(s.mail.Renewed())
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// tryJSON is a background job's last try: when, and its error or null; null before the first.
+func tryJSON(t status.Try) any {
+	if t.At.IsZero() {
+		return nil
+	}
+	var err any
+	if t.Error != "" {
+		err = t.Error
+	}
+	return map[string]any{"at": t.At.Unix(), "error": err}
 }
 
 // relayJSON never carries the password: the form shows whether there is one, and an empty field

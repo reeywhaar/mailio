@@ -100,7 +100,14 @@ export type MailStatus = {
   /** A staging run: Let's Encrypt, the DNS API and the DNS record checks are off. */
   staging: boolean;
   certificate: { issuer: "self" | "letsencrypt"; not_after: number } | null;
+  /** How publishing the records through the DNS API last went, null before the first try. */
+  published: Try | null;
+  /** How renewing the certificate through it last went, null before the first try. */
+  renewed: Try | null;
 };
+
+/** A background job's last try: when, and its error, null for one that worked. */
+export type Try = { at: number; error: string | null };
 
 export type Security = "starttls" | "implicit";
 

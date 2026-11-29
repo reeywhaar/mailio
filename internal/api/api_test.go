@@ -23,6 +23,7 @@ import (
 	"mailio/internal/config"
 	"mailio/internal/dnscheck"
 	"mailio/internal/seal"
+	"mailio/internal/status"
 	"mailio/internal/store"
 )
 
@@ -65,6 +66,12 @@ func newHarness(t *testing.T) *harness {
 // newHarnessWith runs the server with the DNS dns makes, nil for none.
 func newHarnessWith(t *testing.T, dns func(*store.Store) DNS) *harness {
 	t.Helper()
+	return newHarnessMail(t, dns, nil)
+}
+
+// newHarnessMail runs the server with the DNS dns makes and the mail service mail, nil for none.
+func newHarnessMail(t *testing.T, dns func(*store.Store) DNS, mail Mail) *harness {
+	t.Helper()
 	st, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +86,7 @@ func newHarnessWith(t *testing.T, dns func(*store.Store) DNS) *harness {
 		d = dns(st)
 	}
 	logged := &logs{}
-	srv := httptest.NewServer(New(cfg, slog.New(slog.NewJSONHandler(logged, nil)), st, nil, d, nil))
+	srv := httptest.NewServer(New(cfg, slog.New(slog.NewJSONHandler(logged, nil)), st, mail, d, nil))
 	t.Cleanup(srv.Close)
 	jar, _ := cookiejar.New(nil)
 	return &harness{t: t, st: st, srv: srv, c: &http.Client{Jar: jar}, log: logged}
@@ -878,5 +885,33 @@ func TestADomainShowsWhatDNSServesForEachRecord(t *testing.T) {
 	}
 	if got := statuses(d)[2]; got != "TXT _dmarc.example.org true <nil>" {
 		t.Errorf("a changed record keeps the old check: %v", got)
+	}
+}
+
+// fakeMail is a running mail server as far as the mail status goes.
+type fakeMail struct{ published, renewed status.Try }
+
+func (fakeMail) Certificate() *store.Certificate               { return nil }
+func (fakeMail) TestRelay(context.Context, *store.Relay) error { return nil }
+func (fakeMail) Wake()                                         {}
+func (f fakeMail) Published() status.Try                       { return f.published }
+func (f fakeMail) Renewed() status.Try                         { return f.renewed }
+
+// The mail status says how publishing through the DNS API and renewing the certificate last went:
+// null before a first try, the time, and the error of one that failed.
+func TestTheMailStatusSaysHowTheDNSAPILastWent(t *testing.T) {
+	at := time.Unix(1_800_000_000, 0)
+	mail := fakeMail{published: status.Try{At: at, Error: "dns api: connection refused"}}
+	h := signIn(t, newHarnessMail(t, nil, mail))
+	code, got := h.do("GET", "/api/mail", nil)
+	if code != http.StatusOK {
+		t.Fatalf("mail: %d", code)
+	}
+	published, _ := got["published"].(map[string]any)
+	if published["at"] != float64(at.Unix()) || published["error"] != "dns api: connection refused" {
+		t.Errorf("published: %v", got["published"])
+	}
+	if got["renewed"] != nil {
+		t.Errorf("renewed before any try: %v", got["renewed"])
 	}
 }

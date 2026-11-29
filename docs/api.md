@@ -32,7 +32,7 @@ CSRF defense; the `SameSite=Lax` cookie is the other.
 | `POST /api/accounts/{id}/credentials` | `{label, password}` → `{id, label, login, password, …}`, the login newly tagged. An empty password is generated; either way it is in this answer only |
 | `POST /api/accounts/{id}/credentials/{cid}/reset` | `{password}`, empty for a generated one → the same credential and login with the new `password`, in this answer only |
 | `DELETE /api/accounts/{id}/credentials/{cid}` | the last may go too |
-| `GET /api/mail` | `{host, dns_api, staging, certificate}` |
+| `GET /api/mail` | `{host, dns_api, staging, certificate, published, renewed}`; `published` and `renewed` are how publishing the records and renewing the certificate through the DNS API last went, `{at, error}` with a null error for one that worked, or null before the first try |
 | `GET /api/settings` | the defaults: `{unknown, dmarc, spf, relay_id, max_message_bytes, trash_days, junk_days}`, `unknown` being `reject` or `drop`, a null relay being built-in |
 | `PUT /api/settings` | the same, all of it; `max_message_bytes`, `trash_days` or `junk_days` left out stays as it is |
 | `GET /api/relays` | every relay, by label, without its password: `{…, has_password}` |
