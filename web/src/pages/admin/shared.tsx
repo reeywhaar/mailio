@@ -16,7 +16,7 @@ import {
   type Unknown,
 } from "@app/api/admin";
 import { ApiError, messageOf } from "@app/api/transport";
-import { Button, type Size } from "@app/components/Button";
+import { Button } from "@app/components/Button";
 import { CopyBlock } from "@app/components/CopyBlock";
 import { Dialog } from "@app/components/Dialog";
 import { Field } from "@app/components/Field";
@@ -197,7 +197,6 @@ export function DeleteButton({
   onDelete,
   onDeleted,
   disabled,
-  size = "field",
   label = "Delete…",
 }: {
   /** What is deleted, for the title: "credential". */
@@ -210,7 +209,6 @@ export function DeleteButton({
   onDelete: () => Promise<unknown>;
   onDeleted?: () => void;
   disabled?: boolean;
-  size?: Size;
   label?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -229,7 +227,7 @@ export function DeleteButton({
   };
   return (
     <>
-      <Button size={size} disabled={disabled} onClick={() => setOpen(true)}>
+      <Button disabled={disabled} onClick={() => setOpen(true)}>
         {label}
       </Button>
       <Dialog

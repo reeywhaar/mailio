@@ -57,12 +57,11 @@ export function Admins({ admins, me }: { admins: Admin[]; me: Admin }) {
               actions={
                 <>
                   {you ? null : (
-                    <Button size="bar" onClick={() => setResetting(a.id)}>
+                    <Button onClick={() => setResetting(a.id)}>
                       New password…
                     </Button>
                   )}
                   <DeleteButton
-                    size="bar"
                     what="admin"
                     facts={[["Name", a.name]]}
                     note={
@@ -330,7 +329,6 @@ export function Sessions() {
             actions={
               s.current ? (
                 <DeleteButton
-                  size="bar"
                   disabled={busy}
                   label="Sign out…"
                   what="session"
@@ -343,7 +341,6 @@ export function Sessions() {
                 />
               ) : (
                 <Button
-                  size="bar"
                   disabled={busy}
                   onClick={() => void save(() => revokeSession(s.id))}
                 >
@@ -352,10 +349,10 @@ export function Sessions() {
               )
             }
           >
-            {/* A guess, so what it was guessed from is under it, whole, scrolling rather than
-                wrapping. */}
+            {/* Where from, and the user agent the device was guessed from, whole, scrolling rather
+                than wrapping. */}
             <span className="scroll-thin block overflow-x-auto font-mono text-xs whitespace-nowrap text-muted">
-              {s.user_agent}
+              {[s.ip, s.user_agent].filter(Boolean).join(" • ")}
             </span>
           </Item>
         ))}

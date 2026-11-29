@@ -19,7 +19,16 @@ const (
 	SessionRefresh  = time.Hour
 )
 
-const userAgentMax = 400
+const (
+	userAgentMax = 400
+	ipMax        = 64
+)
+
+// Client is where a request came from: what a session remembers of the browser that holds it.
+type Client struct {
+	IP        string
+	UserAgent string
+}
 
 // Session is one live sign-in to the admin interface.
 //
@@ -29,6 +38,8 @@ const userAgentMax = 400
 type Session struct {
 	ID         string
 	AdminID    string
+	// IP and UserAgent are as of LastSeenAt.
+	IP         string
 	UserAgent  string
 	CreatedAt  time.Time
 	LastSeenAt time.Time
@@ -41,13 +52,14 @@ func SessionID(token string) string { return sessionID(hashToken(token)) }
 func sessionID(idHash []byte) string { return ids.Derive(ids.Session, idHash) }
 
 // CreateSession records a sign-in. token is the cookie value; only its hash is stored.
-func (s *Store) CreateSession(ctx context.Context, token, adminID, userAgent string) (*Session, error) {
+func (s *Store) CreateSession(ctx context.Context, token, adminID string, from Client) (*Session, error) {
 	now := s.Now()
 	expires := now.Add(SessionLifetime)
 	_, err := s.writer.ExecContext(ctx,
-		`INSERT INTO sessions (id_hash, admin_id, user_agent, created_at, last_seen_at, expires_at)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-		hashToken(token), adminID, truncate(userAgent, userAgentMax), unix(now), unix(now), unix(expires))
+		`INSERT INTO sessions (id_hash, admin_id, ip, user_agent, created_at, last_seen_at, expires_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		hashToken(token), adminID, truncate(from.IP, ipMax), truncate(from.UserAgent, userAgentMax),
+		unix(now), unix(now), unix(expires))
 	if err != nil {
 		return nil, fmt.Errorf("create session: %w", err)
 	}
@@ -74,14 +86,15 @@ func (s *Store) SessionByToken(ctx context.Context, token string) (*Session, err
 	return &sess, nil
 }
 
-// TouchSession slides the window forward and reports whether it moved.
-func (s *Store) TouchSession(ctx context.Context, token, userAgent string) (time.Time, bool, error) {
+// TouchSession slides the window forward, along with where it was used from, and reports whether
+// it moved.
+func (s *Store) TouchSession(ctx context.Context, token string, from Client) (time.Time, bool, error) {
 	now := s.Now()
 	expires := now.Add(SessionLifetime)
 	res, err := s.writer.ExecContext(ctx,
-		`UPDATE sessions SET last_seen_at = ?, expires_at = ?, user_agent = ?
+		`UPDATE sessions SET last_seen_at = ?, expires_at = ?, ip = ?, user_agent = ?
 		   WHERE id_hash = ? AND last_seen_at <= ?`,
-		unix(now), unix(expires), truncate(userAgent, userAgentMax),
+		unix(now), unix(expires), truncate(from.IP, ipMax), truncate(from.UserAgent, userAgentMax),
 		hashToken(token), unix(now.Add(-SessionRefresh)))
 	if err != nil {
 		return time.Time{}, false, fmt.Errorf("touch session: %w", err)
@@ -93,7 +106,7 @@ func (s *Store) TouchSession(ctx context.Context, token, userAgent string) (time
 // Sessions are an admin's live sign-ins, the one used last first.
 func (s *Store) Sessions(ctx context.Context, adminID string) ([]Session, error) {
 	rows, err := s.reader.QueryContext(ctx,
-		`SELECT id_hash, user_agent, created_at, last_seen_at, expires_at
+		`SELECT id_hash, ip, user_agent, created_at, last_seen_at, expires_at
 		   FROM sessions WHERE admin_id = ? AND expires_at > ?
 		  ORDER BY last_seen_at DESC, created_at DESC`,
 		adminID, unix(s.Now()))
@@ -108,7 +121,7 @@ func (s *Store) Sessions(ctx context.Context, adminID string) ([]Session, error)
 			created, lastSeen, expires int64
 			sess                       = Session{AdminID: adminID}
 		)
-		if err := rows.Scan(&idHash, &sess.UserAgent, &created, &lastSeen, &expires); err != nil {
+		if err := rows.Scan(&idHash, &sess.IP, &sess.UserAgent, &created, &lastSeen, &expires); err != nil {
 			return nil, fmt.Errorf("sessions: %w", err)
 		}
 		sess.ID = sessionID(idHash)

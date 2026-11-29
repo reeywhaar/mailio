@@ -452,7 +452,6 @@ function DomainDialog({
             <span className="flex-1" />
             {staging ? null : (
               <Button
-                size="bar"
                 disabled={check.busy}
                 onClick={() => void check.save(() => checkDomain(domain.id))}
               >

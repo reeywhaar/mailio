@@ -158,7 +158,7 @@ func (s *Server) issue(w http.ResponseWriter, r *http.Request, adminID string) e
 	if err != nil {
 		return err
 	}
-	sess, err := s.st.CreateSession(r.Context(), token, adminID, r.UserAgent())
+	sess, err := s.st.CreateSession(r.Context(), token, adminID, s.client(r))
 	if err != nil {
 		return err
 	}
@@ -208,7 +208,7 @@ func (s *Server) requireAdmin(next http.HandlerFunc) http.Handler {
 			refuse(w, http.StatusUnauthorized, CodeUnauthenticated, "Sign in first.")
 			return
 		}
-		if expires, moved, err := s.st.TouchSession(r.Context(), c.Value, r.UserAgent()); err == nil && moved {
+		if expires, moved, err := s.st.TouchSession(r.Context(), c.Value, s.client(r)); err == nil && moved {
 			s.setCookie(w, c.Value, expires)
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxAdmin, a)))

@@ -561,9 +561,7 @@ function AccountDialog({
         <div className="flex items-center gap-2">
           <span className="caps text-muted">Credentials</span>
           <span className="flex-1" />
-          <Button size="bar" onClick={() => setCredential(null)}>
-            Add credential
-          </Button>
+          <Button onClick={() => setCredential(null)}>Add credential</Button>
         </div>
         {account.credentials.length ? (
           <ul className="divide-y divide-line rounded-md border border-line">
@@ -575,15 +573,10 @@ function AccountDialog({
                 detail={c.login}
                 actions={
                   <>
-                    <Button
-                      size="bar"
-                      disabled={busy}
-                      onClick={() => setCredential(c)}
-                    >
+                    <Button disabled={busy} onClick={() => setCredential(c)}>
                       New password…
                     </Button>
                     <DeleteButton
-                      size="bar"
                       disabled={busy}
                       what="credential"
                       facts={[
@@ -614,7 +607,6 @@ function AccountDialog({
           />
           <span className="flex-1" />
           <DeleteButton
-            size="bar"
             disabled={busy || account.messages === 0}
             label="Clear all mail…"
             what="mail"

@@ -350,6 +350,8 @@ export type Session = {
   created_at: number;
   last_seen_at: number;
   expires_at: number;
+  /** Where it was last used from. */
+  ip: string;
   device: string;
   user_agent: string;
 };

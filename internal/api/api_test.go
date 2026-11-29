@@ -369,6 +369,9 @@ func TestAnAdminSeesAndSignsOutTheirSessions(t *testing.T) {
 		if s["user_agent"] == "" || s["device"] != "Go-http-client" {
 			t.Errorf("described as %v from %v", s["device"], s["user_agent"])
 		}
+		if s["ip"] != "127.0.0.1" {
+			t.Errorf("used from %v", s["ip"])
+		}
 	}
 	if current == "" || other == "" {
 		t.Fatalf("no current one in %v", list)

@@ -5,7 +5,14 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+
+	"mailio/internal/store"
 )
+
+// client is what a session remembers of the request: who sent it and with what.
+func (s *Server) client(r *http.Request) store.Client {
+	return store.Client{IP: s.clientIP(r), UserAgent: r.UserAgent()}
+}
 
 // clientIP is who sent the request: the address fail2ban bans.
 //

@@ -56,6 +56,18 @@
   accent-color: var(--color-brand);
 }
 
+/* A select's arrow, in --color-muted. A data URI cannot read a variable, so the color is written
+   once per scheme. */
+:root {
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%235f6672' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a2a8b4' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+  }
+}
+
 body {
   background: var(--color-page);
   color: var(--color-fg);
@@ -88,6 +100,16 @@ textarea {
     background: var(--color-line);
     border-radius: 3px;
   }
+}
+
+/* A select drawn by the page rather than the platform, so its arrow sits as far in from the edge
+   as a field's text does. The room for it is the caller's: pr-8. */
+@utility chevron {
+  appearance: none;
+  background-image: var(--chevron);
+  background-repeat: no-repeat;
+  background-position: right 0.625rem center;
+  background-size: 1rem;
 }
 
 /* Labels are small caps. */

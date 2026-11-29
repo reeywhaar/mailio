@@ -45,7 +45,6 @@ export function Queue({ queue }: { queue: Queued[] }) {
               </span>
               {held(q) ? (
                 <DeleteButton
-                  size="bar"
                   label="Unschedule…"
                   what="held mail"
                   title="Unschedule"

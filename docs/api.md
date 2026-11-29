@@ -16,7 +16,7 @@ CSRF defense; the `SameSite=Lax` cookie is the other.
 | `DELETE /api/session` | signs out |
 | `GET /api/me` | the signed-in admin |
 | `PUT /api/me/password` | `{current, password}` → `204`, the signed-in admin's own, signed out everywhere but here. A wrong `current` is `400` and a refused password, as at sign-in |
-| `GET /api/sessions` | where the signed-in admin is signed in, used last first: `{id, current, created_at, last_seen_at, expires_at, device, user_agent}`, `device` a guess from `user_agent` |
+| `GET /api/sessions` | where the signed-in admin is signed in, used last first: `{id, current, created_at, last_seen_at, expires_at, ip, device, user_agent}`, `ip` and `user_agent` as of `last_seen_at`, `ip` read as fail2ban reads it, `device` a guess from `user_agent` |
 | `DELETE /api/sessions/{id}` | signs out one of them, this one too, whose cookie is cleared; another admin's is `404` |
 | `DELETE /api/sessions` | signs out every one but this |
 | `GET /api/domains` | every domain, each record with `managed` (false for MX), `status` (`ok`, `missing`, `different`, `several`, `failed`, or null before the first check), `found`, and `error` for a failed one, and the domain's `dns_checked_at` |

@@ -1,6 +1,6 @@
 import type { ReactNode, SelectHTMLAttributes } from "react";
 
-import { fieldLook, fieldSizes } from "@app/components/TextField";
+import { fieldLook } from "@app/components/TextField";
 
 /**
  * A control and the label that names it, which is also what a click on the words focuses. An
@@ -35,23 +35,18 @@ export function Field({
   );
 }
 
-// Mobile Safari replaces a select's min-height with its own unless it has a height.
-const selectHeights = {
-  field: "h-10",
-  bar: "h-8 pointer-coarse:h-10",
-} as const;
-
-/** The platform's own select, dressed as a field. */
+/**
+ * The platform's own select, dressed as a field, with its arrow drawn where a field's edge says
+ * rather than wherever the platform puts it. h-8 as well as min-h-8: mobile Safari replaces a
+ * select's min-height with its own unless it has a height.
+ */
 export function Select({
-  size = "field",
   className = "",
   ...props
-}: Omit<SelectHTMLAttributes<HTMLSelectElement>, "size"> & {
-  size?: keyof typeof fieldSizes;
-}) {
+}: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <select
-      className={`${fieldLook} ${fieldSizes[size]} ${selectHeights[size]} ${className}`}
+      className={`${fieldLook} chevron h-8 pr-8 ${className}`}
       {...props}
     />
   );

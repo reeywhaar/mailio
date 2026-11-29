@@ -47,6 +47,7 @@ var all = []Migration{
 	scheduled,
 	sendAs,
 	receiveOnly,
+	sessionIP,
 }
 
 func exec(sqlText string) func(context.Context, *sql.Tx) error {

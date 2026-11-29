@@ -359,8 +359,8 @@ run("docker", [
 ]);
 
 // What each run makes up for itself, as each install does: the logins of credentials past the
-// first, and every domain's DKIM key. Drawn as the same made-up values every run, so a run with
-// nothing changed changes nothing.
+// first, every domain's DKIM key, and where it is signed in from. Drawn as the same made-up
+// values every run, so a run with nothing changed changes nothing.
 const pinned = {};
 let tag = 0;
 for (const a of await api("GET", "/api/accounts"))
@@ -374,6 +374,9 @@ for (const d of await api("GET", "/api/domains"))
     const key = /\bp=([A-Za-z0-9+/=]+)/.exec(r.data)?.[1];
     if (key) pinned[key] = madeUpKey(d.name, key.length);
   }
+// Where the sessions come from, which is Docker's gateway on whichever machine runs this.
+for (const s of await api("GET", "/api/sessions"))
+  if (s.ip) pinned[s.ip] = "192.0.2.10";
 
 /** Base64 that reads as an RSA public key, the same for a domain every time. */
 function madeUpKey(seed, length) {

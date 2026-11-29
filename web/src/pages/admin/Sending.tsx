@@ -105,7 +105,7 @@ function SendingDialog({
         <div className="flex items-center gap-2">
           <span className="caps text-muted">Relays</span>
           <span className="flex-1" />
-          <Button size="bar" disabled={busy} onClick={() => setEditing(null)}>
+          <Button disabled={busy} onClick={() => setEditing(null)}>
             Add relay
           </Button>
         </div>
@@ -119,7 +119,6 @@ function SendingDialog({
                 actions={
                   <>
                     <Button
-                      size="bar"
                       disabled={busy}
                       onClick={() => {
                         setTested(null);
@@ -135,15 +134,10 @@ function SendingDialog({
                     >
                       Test
                     </Button>
-                    <Button
-                      size="bar"
-                      disabled={busy}
-                      onClick={() => setEditing(r)}
-                    >
+                    <Button disabled={busy} onClick={() => setEditing(r)}>
                       Edit…
                     </Button>
                     <DeleteButton
-                      size="bar"
                       disabled={busy}
                       what="relay"
                       facts={[

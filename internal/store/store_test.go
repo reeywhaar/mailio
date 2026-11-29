@@ -219,7 +219,7 @@ func TestAnAdminLinkOnAnExistingAdminResetsTheirPasswordAndSignsThemOut(t *testi
 	st := openStore(t)
 	ctx := context.Background()
 	a := admin(t, st, "misha")
-	if _, err := st.CreateSession(ctx, "cookie", a.ID, ""); err != nil {
+	if _, err := st.CreateSession(ctx, "cookie", a.ID, Client{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -294,8 +294,8 @@ func TestANewAdminPasswordSignsOutEverywhereButHere(t *testing.T) {
 	st := openStore(t)
 	ctx := context.Background()
 	a := admin(t, st, "misha")
-	st.CreateSession(ctx, "here", a.ID, "")
-	st.CreateSession(ctx, "there", a.ID, "")
+	st.CreateSession(ctx, "here", a.ID, Client{})
+	st.CreateSession(ctx, "there", a.ID, Client{})
 	if err := st.SetAdminPassword(ctx, a.ID, "new password", "here"); err != nil {
 		t.Fatal(err)
 	}
@@ -307,12 +307,44 @@ func TestANewAdminPasswordSignsOutEverywhereButHere(t *testing.T) {
 	}
 }
 
+func TestASessionRemembersWhereItWasLastUsedFrom(t *testing.T) {
+	st := openStore(t)
+	ctx := context.Background()
+	a := admin(t, st, "misha")
+	now := time.Unix(1_800_000_000, 0)
+	st.SetClock(func() time.Time { return now })
+	st.CreateSession(ctx, "cookie", a.ID, Client{IP: "192.0.2.10", UserAgent: "curl/8"})
+
+	where := func() Session {
+		t.Helper()
+		list, err := st.Sessions(ctx, a.ID)
+		if err != nil || len(list) != 1 {
+			t.Fatalf("sessions: %v, %v", list, err)
+		}
+		return list[0]
+	}
+	if got := where(); got.IP != "192.0.2.10" || got.UserAgent != "curl/8" {
+		t.Errorf("created as %q from %q", got.UserAgent, got.IP)
+	}
+	// Within the refresh nothing is written, the address included.
+	now = now.Add(time.Minute)
+	st.TouchSession(ctx, "cookie", Client{IP: "198.51.100.7", UserAgent: "curl/9"})
+	if got := where(); got.IP != "192.0.2.10" {
+		t.Errorf("moved within the refresh: %q", got.IP)
+	}
+	now = now.Add(SessionRefresh)
+	st.TouchSession(ctx, "cookie", Client{IP: "198.51.100.7", UserAgent: "curl/9"})
+	if got := where(); got.IP != "198.51.100.7" || got.UserAgent != "curl/9" {
+		t.Errorf("touched as %q from %q", got.UserAgent, got.IP)
+	}
+}
+
 func TestADeletedAdminIsSignedOut(t *testing.T) {
 	st := openStore(t)
 	ctx := context.Background()
 	admin(t, st, "misha")
 	a, _ := st.CreateAdmin(ctx, "anna", pw)
-	st.CreateSession(ctx, "cookie", a.ID, "")
+	st.CreateSession(ctx, "cookie", a.ID, Client{})
 	if err := st.DeleteAdmin(ctx, a.ID); err != nil {
 		t.Fatal(err)
 	}

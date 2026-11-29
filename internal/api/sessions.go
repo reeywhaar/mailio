@@ -19,6 +19,8 @@ type sessionJSON struct {
 	CreatedAt  int64 `json:"created_at"`
 	LastSeenAt int64 `json:"last_seen_at"`
 	ExpiresAt  int64 `json:"expires_at"`
+	// IP is where it was last used from, as fail2ban would name it.
+	IP string `json:"ip"`
 	// Device is a guess and UserAgent what it was guessed from.
 	Device    string `json:"device"`
 	UserAgent string `json:"user_agent"`
@@ -40,6 +42,7 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 			CreatedAt:  sess.CreatedAt.Unix(),
 			LastSeenAt: sess.LastSeenAt.Unix(),
 			ExpiresAt:  sess.ExpiresAt.Unix(),
+			IP:         sess.IP,
 			Device:     describeAgent(sess.UserAgent),
 			UserAgent:  sess.UserAgent,
 		})

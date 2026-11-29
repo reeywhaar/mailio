@@ -98,7 +98,7 @@ func TestOnlyContentCountsAsAChange(t *testing.T) {
 	still("an admin link", func() (err error) { link, _, err = st.CreateAdminLink(ctx); return })
 	var admin *store.Admin
 	moved("spending it", func() (err error) { admin, err = st.UseAdminLink(ctx, link, "misha", "correct horse"); return })
-	still("a sign-in", func() error { _, err := st.CreateSession(ctx, "token", admin.ID, "curl/8"); return err })
+	still("a sign-in", func() error { _, err := st.CreateSession(ctx, "token", admin.ID, store.Client{UserAgent: "curl/8"}); return err })
 	moved("an admin's password", func() error { return st.SetAdminPassword(ctx, admin.ID, "battery staple", "token") })
 	var other *store.Admin
 	moved("another admin", func() (err error) { other, err = st.CreateAdmin(ctx, "anna", "correct horse"); return })

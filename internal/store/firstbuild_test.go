@@ -90,7 +90,7 @@ func TestADatabaseFromTheFirstBuildIsRepaired(t *testing.T) {
 		t.Errorf("has admin: %v %v", has, err)
 	}
 	a := admin(t, st, "misha")
-	if _, err := st.CreateSession(ctx, "cookie", a.ID, ""); err != nil {
+	if _, err := st.CreateSession(ctx, "cookie", a.ID, Client{}); err != nil {
 		t.Errorf("a session: %v", err)
 	}
 	u, err := st.Authenticate(ctx, "inbox@example.org", pw)

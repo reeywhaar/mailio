@@ -881,6 +881,7 @@ const here: Session = {
   created_at: 1,
   last_seen_at: 1,
   expires_at: 2,
+  ip: "192.0.2.10",
   device: "Chrome on a Mac",
   user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/140.0",
 };
@@ -888,12 +889,13 @@ const phone: Session = {
   ...here,
   id: "se_2",
   current: false,
+  ip: "198.51.100.7",
   device: "Safari on iPhone",
   user_agent:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1",
 };
 
-test("the page lists where you are signed in under the admins, and signs out one or all the others", async () => {
+test("the page lists where you are signed in under the admins, from where and with what, and signs out one or all the others", async () => {
   let sessions = [here, phone];
   const { sent } = routes({
     "GET /api/sessions": () => ({ body: sessions }),
@@ -910,7 +912,7 @@ test("the page lists where you are signed in under the admins, and signs out one
   const list = within(await screen.findByRole("list", { name: "Sessions" }));
   expect(await list.findByText("Chrome on a Mac")).toBeTruthy();
   expect(list.getByText("This browser")).toBeTruthy();
-  expect(list.getByText(phone.user_agent)).toBeTruthy();
+  expect(list.getByText(`198.51.100.7 • ${phone.user_agent}`)).toBeTruthy();
   expect(
     screen.getByRole("button", { name: "Sign out everywhere else" }),
   ).toBeTruthy();
