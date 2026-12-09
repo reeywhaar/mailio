@@ -6,8 +6,10 @@ package outbound
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -18,6 +20,8 @@ import (
 	"strings"
 	"time"
 
+	"mailio/internal/address"
+	"mailio/internal/dkimkey"
 	"mailio/internal/store"
 )
 
@@ -259,45 +263,23 @@ func setup(err error) error { return &setupError{err} }
 func refusal(code int, msg string) error { return &textproto.Error{Code: code, Msg: msg} }
 
 func (s *Sender) viaRelay(ctx context.Context, relay *store.Relay, rcpts []store.OutboundRecipient, raw []byte) map[int64]error {
-	addr := net.JoinHostPort(relay.Host, fmt.Sprint(relay.Port))
-	conn, err := s.dial(ctx, "tcp", addr)
+	c, err := s.relayClient(ctx, relay)
 	if err != nil {
-		return all(rcpts, setup(err))
-	}
-	cfg := &tls.Config{ServerName: relay.Host, MinVersion: tls.VersionTLS12, RootCAs: s.roots}
-	if relay.Security == store.SecurityImplicit {
-		conn = tls.Client(conn, cfg)
-	}
-	c, err := smtp.NewClient(conn, relay.Host)
-	if err != nil {
-		conn.Close()
 		return all(rcpts, setup(err))
 	}
 	defer c.Close()
-	if err := c.Hello(s.host); err != nil {
-		return all(rcpts, setup(err))
-	}
-	if relay.Security == store.SecurityStartTLS {
-		if err := c.StartTLS(cfg); err != nil {
-			return all(rcpts, setup(err))
-		}
-	}
-	if relay.Username != "" {
-		if err := c.Auth(smtp.PlainAuth("", relay.Username, relay.Password, relay.Host)); err != nil {
-			return all(rcpts, setup(err))
-		}
-	}
 	return transact(c, rcpts, raw)
 }
 
-// TestRelay connects to a relay, encrypts, and signs in, sending nothing: what an admin checks
-// after typing its details.
-func (s *Sender) TestRelay(ctx context.Context, relay *store.Relay) error {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
+// relayClient is a session with a relay, encrypted as it says and signed in when it has a login,
+// ready for a transaction. A deadline on ctx bounds every exchange, not only the dial.
+func (s *Sender) relayClient(ctx context.Context, relay *store.Relay) (*smtp.Client, error) {
 	conn, err := s.dial(ctx, "tcp", net.JoinHostPort(relay.Host, fmt.Sprint(relay.Port)))
 	if err != nil {
-		return err
+		return nil, err
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		conn.SetDeadline(deadline)
 	}
 	cfg := &tls.Config{ServerName: relay.Host, MinVersion: tls.VersionTLS12, RootCAs: s.roots}
 	if relay.Security == store.SecurityImplicit {
@@ -306,23 +288,88 @@ func (s *Sender) TestRelay(ctx context.Context, relay *store.Relay) error {
 	c, err := smtp.NewClient(conn, relay.Host)
 	if err != nil {
 		conn.Close()
-		return err
+		return nil, err
 	}
-	defer c.Close()
 	if err := c.Hello(s.host); err != nil {
-		return err
+		c.Close()
+		return nil, err
 	}
 	if relay.Security == store.SecurityStartTLS {
 		if err := c.StartTLS(cfg); err != nil {
-			return err
+			c.Close()
+			return nil, err
 		}
 	}
 	if relay.Username != "" {
 		if err := c.Auth(smtp.PlainAuth("", relay.Username, relay.Password, relay.Host)); err != nil {
-			return err
+			c.Close()
+			return nil, err
 		}
 	}
+	return c, nil
+}
+
+// TestRelay sends one message from from to to through a relay, now rather than through the queue,
+// and returns the relay's own answer: what an admin checks after typing its details. from is any
+// address the relay sends for; at a domain here, the message is signed with that domain's key, as
+// an account's mail is.
+func (s *Sender) TestRelay(ctx context.Context, relay *store.Relay, from, to string) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	msg, err := s.testMessage(ctx, relay, from, to)
+	if err != nil {
+		return err
+	}
+	c, err := s.relayClient(ctx, relay)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := c.Mail(from); err != nil {
+		return err
+	}
+	if err := c.Rcpt(to); err != nil {
+		return err
+	}
+	w, err := c.Data()
+	if err != nil {
+		return err
+	}
+	if _, err := w.Write(msg); err != nil {
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
 	return c.Quit()
+}
+
+// testMessage is what TestRelay sends: a line saying where it came from and how.
+func (s *Sender) testMessage(ctx context.Context, relay *store.Relay, from, to string) ([]byte, error) {
+	sender, err := address.Parse(from)
+	if err != nil {
+		return nil, err
+	}
+	id := make([]byte, 12)
+	rand.Read(id)
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "From: %s\r\nTo: %s\r\nSubject: Test from %s\r\nDate: %s\r\nMessage-ID: <%s@%s>\r\n",
+		from, to, s.host, time.Now().Format(time.RFC1123Z), hex.EncodeToString(id), sender.Domain)
+	b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n")
+	fmt.Fprintf(&b, "A test from %s, sent through the relay %s, %s:%d.\r\n", s.host, relay.Label, relay.Host, relay.Port)
+
+	d, err := s.st.DomainByName(ctx, sender.Domain)
+	if errors.Is(err, store.ErrNotFound) || err == nil && d.DKIMKey == "" {
+		return b.Bytes(), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var signed bytes.Buffer
+	if err := dkimkey.Sign(&signed, &b, d.Name, d.DKIMSelector, d.DKIMKey); err != nil {
+		return nil, err
+	}
+	return signed.Bytes(), nil
 }
 
 // direct delivers to a domain's mail servers in preference order, falling back to its address

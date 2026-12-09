@@ -759,6 +759,70 @@ test("a domain's Trash and Junk days are typed, 0 keeping them forever, and empt
   );
 });
 
+test("a relay's test sends from an account, or an address typed, to the address given, and says what the relay answered", async () => {
+  const gmail: Relay = {
+    id: "rl_1",
+    label: "Gmail",
+    host: "smtp.example.net",
+    port: 587,
+    security: "starttls",
+    username: "me@example.net",
+    has_password: true,
+  };
+  let answer = { status: 204 } as { status: number; body?: unknown };
+  const { sent } = routes({
+    "GET /api/relays": () => ({ body: [gmail] }),
+    "POST /api/relays/rl_1/test": () => answer,
+  });
+  mount();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Configure sending…" }),
+  );
+  fireEvent.click(
+    await within(dialog("Sending")).findByRole("button", { name: "Test…" }),
+  );
+  let d = within(dialog("Send a test"));
+  // An account's address first; the one the relay signs in as is typed.
+  expect((d.getByLabelText("From") as HTMLSelectElement).value).toBe(
+    "inbox@example.org",
+  );
+  fireEvent.change(d.getByLabelText("From"), { target: { value: "" } });
+  fireEvent.change(d.getByLabelText("From address"), {
+    target: { value: "me@example.net" },
+  });
+  fireEvent.change(d.getByLabelText("To"), {
+    target: { value: "someone@example.com" },
+  });
+  answer = {
+    status: 502,
+    body: {
+      code: "relay_failed",
+      message: "The relay said: 553 5.7.1 Sender address rejected",
+    },
+  };
+  fireEvent.click(d.getByRole("button", { name: "Send" }));
+  expect(
+    await d.findByText("The relay said: 553 5.7.1 Sender address rejected"),
+  ).toBeTruthy();
+
+  answer = { status: 204 };
+  fireEvent.click(d.getByRole("button", { name: "Send" }));
+  d = within(await screen.findByRole("dialog", { name: "Sent" }));
+  expect(d.getByText("someone@example.com")).toBeTruthy();
+  expect(writes(sent)).toEqual([
+    {
+      method: "POST",
+      path: "/api/relays/rl_1/test",
+      body: { from: "me@example.net", to: "someone@example.com" },
+    },
+    {
+      method: "POST",
+      path: "/api/relays/rl_1/test",
+      body: { from: "me@example.net", to: "someone@example.com" },
+    },
+  ]);
+});
+
 test("a relay is added in its own dialog, then made the default on Save", async () => {
   let relays: Relay[] = [];
   const { sent } = routes({

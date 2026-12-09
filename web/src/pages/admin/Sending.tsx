@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
 
 import {
   createRelay,
   deleteRelay,
+  listAccounts,
   setSettings,
   testRelay,
   updateRelay,
@@ -74,9 +76,7 @@ function SendingDialog({
   const [relay, setRelay] = useDraft(open, () => settings.relay_id ?? "");
   // The relay being edited; null adds one. undefined is no dialog.
   const [editing, setEditing] = useState<Relay | null | undefined>(undefined);
-  const [tested, setTested] = useState<{ id: string; text: string } | null>(
-    null,
-  );
+  const [testing, setTesting] = useState<Relay | null>(null);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -118,21 +118,8 @@ function SendingDialog({
                 detail={`${r.host}:${r.port}`}
                 actions={
                   <>
-                    <Button
-                      disabled={busy}
-                      onClick={() => {
-                        setTested(null);
-                        void save(() => testRelay(r.id)).then(
-                          (ok) =>
-                            ok &&
-                            setTested({
-                              id: r.id,
-                              text: "Signed in.",
-                            }),
-                        );
-                      }}
-                    >
-                      Test
+                    <Button disabled={busy} onClick={() => setTesting(r)}>
+                      Test…
                     </Button>
                     <Button disabled={busy} onClick={() => setEditing(r)}>
                       Edit…
@@ -149,11 +136,7 @@ function SendingDialog({
                     />
                   </>
                 }
-              >
-                {tested?.id === r.id ? (
-                  <span className="text-ok">{tested.text}</span>
-                ) : null}
-              </Item>
+              />
             ))}
           </ul>
         ) : (
@@ -185,6 +168,146 @@ function SendingDialog({
         relay={editing ?? null}
         onClose={() => setEditing(undefined)}
       />
+      {testing ? (
+        <TestRelayDialog
+          open
+          relay={testing}
+          onClose={() => setTesting(null)}
+        />
+      ) : null}
+    </Dialog>
+  );
+}
+
+/** The From choice that is typed rather than an account's. */
+const TYPED = "";
+
+/**
+ * A test message through a relay, now: from an account's address or one typed, which the relay
+ * has to send for, to anybody. Sending is the test, so the result is the relay's own answer.
+ */
+function TestRelayDialog({
+  open,
+  relay,
+  onClose,
+}: {
+  open: boolean;
+  relay: Relay;
+  onClose: () => void;
+}) {
+  const accounts = useQuery({ queryKey: ["accounts"], queryFn: listAccounts });
+  const addresses = (accounts.data ?? []).map((a) => a.address).sort();
+  const { save, busy, error } = useSave();
+  const [draft, setDraft] = useDraft(open, () => ({
+    from: addresses[0] ?? TYPED,
+    typed: "",
+    to: "",
+  }));
+  const [sent, setSent] = useDraft<{ from: string; to: string } | null>(
+    open,
+    () => null,
+  );
+  const from = draft.from === TYPED ? draft.typed.trim() : draft.from;
+  const to = draft.to.trim();
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    await save(async () => {
+      await testRelay(relay.id, from, to);
+      setSent({ from, to });
+    });
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={sent ? "Sent" : "Send a test"}
+      footer={
+        sent ? (
+          <Button variant="solid" onClick={onClose}>
+            Done
+          </Button>
+        ) : (
+          <>
+            <Button onClick={onClose}>Cancel</Button>
+            <Button
+              type="submit"
+              form="test-relay"
+              variant="solid"
+              disabled={busy || !from || !to}
+            >
+              Send
+            </Button>
+          </>
+        )
+      }
+    >
+      {sent ? (
+        <div className="flex flex-col gap-3 text-sm">
+          <Facts
+            items={[
+              ["Relay", relay.label],
+              ["From", sent.from],
+              ["To", sent.to],
+            ]}
+          />
+          <p className="text-muted">
+            The relay accepted it. Whether it arrives is up to the servers after
+            it.
+          </p>
+        </div>
+      ) : (
+        <form id="test-relay" className="flex flex-col gap-3" onSubmit={submit}>
+          <Facts
+            items={[
+              ["Relay", relay.label],
+              ["Host", `${relay.host}:${relay.port}`],
+            ]}
+          />
+          <Field
+            label="From"
+            hint="An address the relay sends for: often only the one it signs in as."
+          >
+            <Select
+              value={draft.from}
+              onChange={(e) => setDraft({ ...draft, from: e.target.value })}
+            >
+              {addresses.map((a) => (
+                <option key={a} value={a}>
+                  {a}
+                </option>
+              ))}
+              <option value={TYPED}>Another address</option>
+            </Select>
+          </Field>
+          {draft.from === TYPED ? (
+            <TextField
+              aria-label="From address"
+              placeholder="name@example.net"
+              inputMode="email"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={draft.typed}
+              onChange={(e) => setDraft({ ...draft, typed: e.target.value })}
+            />
+          ) : null}
+          <Field label="To">
+            <TextField
+              placeholder="someone@example.net"
+              inputMode="email"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              data-autofocus
+              value={draft.to}
+              onChange={(e) => setDraft({ ...draft, to: e.target.value })}
+            />
+          </Field>
+          {error ? <p className="text-sm text-accent">{error}</p> : null}
+        </form>
+      )}
     </Dialog>
   );
 }

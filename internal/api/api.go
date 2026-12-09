@@ -35,7 +35,8 @@ func AdminLinkPath(token string) string {
 // something else.
 type Mail interface {
 	Certificate() *store.Certificate
-	TestRelay(ctx context.Context, r *store.Relay) error
+	// TestRelay sends one message from from to to through r, now, and returns the relay's answer.
+	TestRelay(ctx context.Context, r *store.Relay, from, to string) error
 	Wake()
 	// Published and Renewed are how publishing the records and renewing the certificate, both
 	// through the DNS API, last went.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -1018,14 +1019,52 @@ func TestADomainShowsWhatDNSServesForEachRecord(t *testing.T) {
 	}
 }
 
-// fakeMail is a running mail server as far as the mail status goes.
-type fakeMail struct{ published, renewed status.Try }
+// fakeMail is a running mail server as far as the mail status and a relay's test go.
+type fakeMail struct {
+	published, renewed status.Try
+	// tested is each relay test, "label from to", and refusal what the relay answers them with.
+	tested  *[]string
+	refusal error
+}
 
-func (fakeMail) Certificate() *store.Certificate               { return nil }
-func (fakeMail) TestRelay(context.Context, *store.Relay) error { return nil }
-func (fakeMail) Wake()                                         {}
-func (f fakeMail) Published() status.Try                       { return f.published }
-func (f fakeMail) Renewed() status.Try                         { return f.renewed }
+func (fakeMail) Certificate() *store.Certificate { return nil }
+func (fakeMail) Wake()                           {}
+func (f fakeMail) Published() status.Try         { return f.published }
+func (f fakeMail) Renewed() status.Try           { return f.renewed }
+
+func (f fakeMail) TestRelay(_ context.Context, r *store.Relay, from, to string) error {
+	if f.tested != nil {
+		*f.tested = append(*f.tested, r.Label+" "+from+" "+to)
+	}
+	return f.refusal
+}
+
+// A relay's test sends from and to the addresses given, and a refusal is the relay's own words.
+func TestARelaysTestSendsFromAndToTheAddressesGiven(t *testing.T) {
+	var tested []string
+	h := signIn(t, newHarnessMail(t, nil, fakeMail{tested: &tested}))
+	_, r := h.do("POST", "/api/relays", map[string]any{"label": "Gmail", "host": "smtp.gmail.com", "port": 587, "security": "starttls"})
+	test := "/api/relays/" + r["id"].(string) + "/test"
+	if code, _ := h.do("POST", test, map[string]any{"from": "Me@Example.org", "to": "someone@example.net"}); code != http.StatusNoContent {
+		t.Fatalf("test: %d", code)
+	}
+	if len(tested) != 1 || tested[0] != "Gmail me@example.org someone@example.net" {
+		t.Errorf("tested: %v", tested)
+	}
+	if code, body := h.do("POST", test, map[string]any{"from": "me", "to": "someone@example.net"}); code != http.StatusBadRequest || !strings.HasPrefix(body["message"].(string), "From: ") {
+		t.Errorf("a From without an @: %d %v", code, body)
+	}
+	if code, body := h.do("POST", test, map[string]any{"from": "me@example.org", "to": ""}); code != http.StatusBadRequest || !strings.HasPrefix(body["message"].(string), "To: ") {
+		t.Errorf("no To: %d %v", code, body)
+	}
+
+	refused := signIn(t, newHarnessMail(t, nil, fakeMail{refusal: errors.New("535 5.7.8 Username and Password not accepted")}))
+	_, r = refused.do("POST", "/api/relays", map[string]any{"label": "Gmail", "host": "smtp.gmail.com", "port": 587, "security": "starttls"})
+	code, body := refused.do("POST", "/api/relays/"+r["id"].(string)+"/test", map[string]any{"from": "me@example.org", "to": "someone@example.net"})
+	if code != http.StatusBadGateway || body["message"] != "The relay said: 535 5.7.8 Username and Password not accepted" {
+		t.Errorf("a refusal: %d %v", code, body)
+	}
+}
 
 // The mail status says how publishing through the DNS API and renewing the certificate last went:
 // null before a first try, the time, and the error of one that failed.

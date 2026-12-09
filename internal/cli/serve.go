@@ -215,8 +215,8 @@ type mailService struct {
 func (m mailService) Certificate() *store.Certificate { return m.certs.Current() }
 func (m mailService) Published() status.Try           { return m.published.Get() }
 func (m mailService) Renewed() status.Try             { return m.renewed.Get() }
-func (m mailService) TestRelay(ctx context.Context, r *store.Relay) error {
-	return m.sender.TestRelay(ctx, r)
+func (m mailService) TestRelay(ctx context.Context, r *store.Relay, from, to string) error {
+	return m.sender.TestRelay(ctx, r, from, to)
 }
 func (m mailService) Wake() { m.sender.Wake() }
 

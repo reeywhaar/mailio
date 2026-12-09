@@ -423,8 +423,12 @@ export const updateRelay = (id: string, relay: RelayInput) =>
 export const deleteRelay = (id: string) =>
   request<void>(`/api/relays/${id}`, { method: "DELETE" });
 
-export const testRelay = (id: string) =>
-  request<void>(`/api/relays/${id}/test`, { method: "POST" });
+/** Sends a test message through a relay now; a refusal is the relay's own words. */
+export const testRelay = (id: string, from: string, to: string) =>
+  request<void>(`/api/relays/${id}/test`, {
+    method: "POST",
+    body: { from, to },
+  });
 
 export const listQueue = () => request<Queued[]>("/api/queue");
 

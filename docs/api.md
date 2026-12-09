@@ -41,7 +41,7 @@ CSRF defense; the `SameSite=Lax` cookie is the other.
 | `POST /api/relays` | `{label, host, port, security, username, password}`. `409` for a label taken |
 | `PUT /api/relays/{id}` | the same; an empty password keeps the stored one |
 | `DELETE /api/relays/{id}` | `409` while it is the default, a domain's or an account's |
-| `POST /api/relays/{id}/test` | sign in to the relay and send nothing. `502 relay_failed` with its answer |
+| `POST /api/relays/{id}/test` | `{from, to}` → `204`, one test message sent through the relay now, past the queue, signed with the From domain's key when it is a domain here. `400` for an address that is not one, `502 relay_failed` with the relay's answer |
 | `GET /api/queue` | what is waiting to be sent, a row per recipient, each with its `message_id` and `release_at`, the time a held message goes, or null |
 | `DELETE /api/queue/{message_id}` | unschedules a held message, for every recipient, and takes it out of its sender's Scheduled. `409` for one being sent |
 | `POST /api/queue/retry` | send the queue now |

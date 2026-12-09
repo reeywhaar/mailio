@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"mailio/internal/address"
 	"mailio/internal/ids"
 	"mailio/internal/status"
 	"mailio/internal/store"
@@ -117,11 +118,28 @@ func (s *Server) deleteRelay(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// testRelay signs in to a relay and sends nothing. A failure is the relay's own answer, so the
-// admin can see which detail is wrong.
+// testRelay sends a test message through a relay, from and to the addresses given. A failure is
+// the relay's own answer, so the admin can see which detail is wrong.
 func (s *Server) testRelay(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, ids.Relay)
 	if !ok {
+		return
+	}
+	var req struct {
+		From string `json:"from"`
+		To   string `json:"to"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	from, err := address.Parse(req.From)
+	if err != nil {
+		refuse(w, http.StatusBadRequest, CodeInvalid, "From: "+err.Error())
+		return
+	}
+	to, err := address.Parse(req.To)
+	if err != nil {
+		refuse(w, http.StatusBadRequest, CodeInvalid, "To: "+err.Error())
 		return
 	}
 	relay, err := s.st.RelayByID(r.Context(), id)
@@ -133,10 +151,12 @@ func (s *Server) testRelay(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusConflict, CodeConflict, "The mail server is not running.")
 		return
 	}
-	if err := s.mail.TestRelay(r.Context(), relay); err != nil {
+	if err := s.mail.TestRelay(r.Context(), relay, from.String(), to.String()); err != nil {
+		s.log.Info("relay test failed", "relay", id, "by", adminOf(r).ID, "error", err)
 		refuse(w, http.StatusBadGateway, CodeRelayFailed, "The relay said: "+err.Error())
 		return
 	}
+	s.log.Info("relay test sent", "relay", id, "by", adminOf(r).ID)
 	w.WriteHeader(http.StatusNoContent)
 }
 

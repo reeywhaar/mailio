@@ -713,3 +713,55 @@ func TestDeletingAHeldMessageInScheduledCancelsIt(t *testing.T) {
 		t.Errorf("cancelling mail being sent: %v", err)
 	}
 }
+
+// A relay's test goes through it now, from and to whoever it is told: signed when From is at a
+// domain here, as an account's mail is, and as it is from anywhere else. A refusal is the relay's
+// answer, and nothing is queued either way.
+func TestARelaysTestSendsOneMessageNow(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	set, _ := r.st.Settings(ctx)
+	rl, err := r.st.RelayByID(ctx, set.RelayID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.sender.TestRelay(ctx, rl, "inbox@example.org", "someone@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.relay.got) != 1 {
+		t.Fatalf("the relay got %d messages", len(r.relay.got))
+	}
+	got := r.relay.got[0]
+	if got.from != "inbox@example.org" || len(got.rcpts) != 1 || got.rcpts[0] != "someone@example.com" {
+		t.Errorf("the relay got %s → %v", got.from, got.rcpts)
+	}
+	if !strings.Contains(string(got.data), "Subject: Test from mail.test") {
+		t.Errorf("the message:\n%s", got.data)
+	}
+	record, _ := dkimkey.Record(r.domain.DKIMKey)
+	vs, err := dkim.VerifyWithOptions(bytes.NewReader(got.data), &dkim.VerifyOptions{
+		LookupTXT: func(string) ([]string, error) { return []string{record}, nil },
+	})
+	if err != nil || len(vs) != 1 || vs[0].Err != nil || vs[0].Domain != "example.org" {
+		t.Errorf("dkim: %v %+v", err, vs)
+	}
+
+	if err := r.sender.TestRelay(ctx, rl, "me@example.net", "someone@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(r.relay.got[1].data), "DKIM-Signature") {
+		t.Error("signed for a domain mailio has no key for")
+	}
+
+	r.relay.refuse["nobody@example.com"] = &gosmtp.SMTPError{Code: 550, EnhancedCode: gosmtp.EnhancedCode{5, 1, 1}, Message: "No such user"}
+	if err := r.sender.TestRelay(ctx, rl, "inbox@example.org", "nobody@example.com"); err == nil || !strings.Contains(err.Error(), "No such user") {
+		t.Errorf("a refused recipient: %v", err)
+	}
+	r.relay.password = "changed"
+	if err := r.sender.TestRelay(ctx, rl, "inbox@example.org", "someone@example.com"); err == nil {
+		t.Error("a wrong password went through")
+	}
+	if q, _ := r.st.Outbound(ctx); len(q) != 0 {
+		t.Errorf("the queue holds %d", len(q))
+	}
+}
