@@ -406,12 +406,16 @@ export function Sessions() {
       title="Sessions"
       action={
         others > 0 ? (
-          <Button
+          <DeleteButton
             disabled={busy}
-            onClick={() => void save(revokeOtherSessions)}
-          >
-            Sign out everywhere else
-          </Button>
+            label="Sign out everywhere else…"
+            what="sessions"
+            title="Sign out everywhere else?"
+            confirm="Sign out"
+            facts={[["Sessions", String(others)]]}
+            note="This browser stays signed in."
+            onDelete={revokeOtherSessions}
+          />
         ) : undefined
       }
     >

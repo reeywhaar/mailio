@@ -71,6 +71,8 @@ type Context = {
  */
 export function Domains({ domains, ...ctx }: Context & { domains: Domain[] }) {
   const [adding, setAdding] = useState(false);
+  // The domain an account is being added at.
+  const [addingAt, setAddingAt] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const domain = domains.find((d) => d.id === open);
 
@@ -86,6 +88,9 @@ export function Domains({ domains, ...ctx }: Context & { domains: Domain[] }) {
               <Row
                 title={d.name}
                 summary={<DomainSummary domain={d} {...ctx} />}
+                action={
+                  <Button onClick={() => setAddingAt(d.id)}>+ Account</Button>
+                }
                 onOpen={() => setOpen(d.id)}
               />
               <DomainAccounts
@@ -94,6 +99,8 @@ export function Domains({ domains, ...ctx }: Context & { domains: Domain[] }) {
                 domains={domains}
                 settings={ctx.settings}
                 relays={ctx.relays}
+                adding={addingAt === d.id}
+                onAdded={() => setAddingAt(null)}
               />
             </Rows>
           ))}

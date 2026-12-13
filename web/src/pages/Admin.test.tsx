@@ -277,7 +277,7 @@ test("a new account is added under its domain by its name alone, and shows its g
     }),
   });
   mount();
-  fireEvent.click(await screen.findByRole("button", { name: "Add account" }));
+  fireEvent.click(await screen.findByRole("button", { name: "+ Account" }));
   const d = within(dialog("Add an account"));
   fireEvent.change(d.getByLabelText("Name at example.org"), {
     target: { value: "misha" },
@@ -330,7 +330,7 @@ test("an alias is added of an account that keeps its mail, shows no password, an
     },
   });
   mount();
-  fireEvent.click(await screen.findByRole("button", { name: "Add account" }));
+  fireEvent.click(await screen.findByRole("button", { name: "+ Account" }));
   const d = within(dialog("Add an account"));
   fireEvent.click(d.getByRole("radio", { name: "Alias" }));
   const a = within(dialog("Add an alias"));
@@ -1033,9 +1033,14 @@ test("the page lists where you are signed in under the admins, from where and wi
   expect(await list.findByText("Chrome on a Mac")).toBeTruthy();
   expect(list.getByText("This browser")).toBeTruthy();
   expect(list.getByText(`198.51.100.7 • ${phone.user_agent}`)).toBeTruthy();
-  expect(
-    screen.getByRole("button", { name: "Sign out everywhere else" }),
-  ).toBeTruthy();
+  // Everywhere else asks first, and sends nothing until it is answered.
+  fireEvent.click(
+    screen.getByRole("button", { name: "Sign out everywhere else…" }),
+  );
+  const ask = within(dialog("Sign out everywhere else?"));
+  expect(ask.getByText("1")).toBeTruthy();
+  fireEvent.click(ask.getByRole("button", { name: "Cancel" }));
+  expect(writes(sent)).toEqual([]);
   // This browser is signed out after a confirm; another at once.
   expect(list.getByRole("button", { name: "Sign out…" })).toBeTruthy();
   fireEvent.click(list.getByRole("button", { name: "Sign out" }));
@@ -1047,7 +1052,7 @@ test("the page lists where you are signed in under the admins, from where and wi
   // With nobody else signed in, there is nowhere else to sign out of.
   await waitFor(() =>
     expect(
-      screen.queryByRole("button", { name: "Sign out everywhere else" }),
+      screen.queryByRole("button", { name: "Sign out everywhere else…" }),
     ).toBeNull(),
   );
 });

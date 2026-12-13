@@ -100,6 +100,7 @@ export function Row({
   aside,
   summary,
   nested = false,
+  action,
   onOpen,
   children,
 }: {
@@ -108,18 +109,24 @@ export function Row({
   summary?: ReactNode;
   /** Under the row before it, as an account is under its domain. */
   nested?: boolean;
+  /** A button at the right of the title's line, beside the one the row is: "+ Account". */
+  action?: ReactNode;
   onOpen: () => void;
   /** Under the summary with clicks of their own, so outside the button; the row lights as one. */
   children?: ReactNode;
 }) {
   return (
-    <li className="has-[>button:focus-visible]:bg-fill has-[>button:hover]:bg-fill">
+    <li className="relative has-[>button:focus-visible]:bg-fill has-[>button:hover]:bg-fill">
       <button
         type="button"
         onClick={onOpen}
         className={`flex w-full flex-col gap-0.5 py-2 pr-3 text-left hover:bg-fill focus-visible:bg-fill focus-visible:outline-none ${nested ? "pl-8" : "pl-3"}`}
       >
-        <span className="font-medium">
+        {/* With an action, the title's line is the action's height and leaves it room at the
+            right, so the summary under it has the row's whole width. */}
+        <span
+          className={`font-medium ${action ? "mb-1 flex min-h-8 items-center pr-28" : ""}`}
+        >
           {title}
           {aside ? (
             <span className="ml-2 text-sm text-faint">{aside}</span>
@@ -127,6 +134,7 @@ export function Row({
         </span>
         {summary ? <span className="text-sm text-muted">{summary}</span> : null}
       </button>
+      {action ? <span className="absolute top-2 right-3">{action}</span> : null}
       {children}
     </li>
   );

@@ -57,8 +57,7 @@ import {
 
 /**
  * A domain's accounts, as rows under the domain's own, each saying what its mail does, with its
- * aliases, at any domain, under it; a click opens one's settings. The last row adds one at the
- * domain.
+ * aliases, at any domain, under it; a click opens one's settings. The domain's row adds one.
  */
 export function DomainAccounts({
   domain,
@@ -66,6 +65,8 @@ export function DomainAccounts({
   domains,
   settings,
   relays,
+  adding,
+  onAdded,
 }: {
   domain: Domain;
   /** Every account: a forward can go to one at another domain. */
@@ -73,46 +74,23 @@ export function DomainAccounts({
   domains: Domain[];
   settings: Settings;
   relays: Relay[];
+  /** Whether its Add account dialog is open: the domain's row has the button. */
+  adding: boolean;
+  onAdded: () => void;
 }) {
-  const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const account = accounts.find((a) => a.id === open);
 
   return (
     <>
-      {accounts
-        .filter((a) => a.domain_id === domain.id && a.kind !== "alias")
-        .map((a) => (
-          <Row
-            key={a.id}
-            nested
-            title={a.address}
-            summary={
-              <AccountSummary account={a} accounts={accounts} relays={relays} />
-            }
-            onOpen={() => setOpen(a.id)}
-          >
-            <AliasPills
-              aliases={accounts.filter(
-                (x) => x.kind === "alias" && x.forward_account_id === a.id,
-              )}
-              onOpen={setOpen}
-            />
-          </Row>
-        ))}
-      <li>
-        <button
-          type="button"
-          onClick={() => setAdding(true)}
-          className="w-full py-2 pr-3 pl-8 text-left text-sm text-muted hover:bg-fill hover:text-fg focus-visible:bg-fill focus-visible:outline-none"
-        >
-          Add account
-        </button>
+      {/* The dialogs, in an item with no box of its own: a list holds only items, and the
+          last account stays the last row, with no line under it. */}
+      <li className="contents">
         <AddAccountDialog
           open={adding}
           domain={domain}
           accounts={accounts}
-          onClose={() => setAdding(false)}
+          onClose={onAdded}
         />
         {account?.kind === "alias" ? (
           <AliasDialog
@@ -134,6 +112,26 @@ export function DomainAccounts({
           />
         ) : null}
       </li>
+      {accounts
+        .filter((a) => a.domain_id === domain.id && a.kind !== "alias")
+        .map((a) => (
+          <Row
+            key={a.id}
+            nested
+            title={a.address}
+            summary={
+              <AccountSummary account={a} accounts={accounts} relays={relays} />
+            }
+            onOpen={() => setOpen(a.id)}
+          >
+            <AliasPills
+              aliases={accounts.filter(
+                (x) => x.kind === "alias" && x.forward_account_id === a.id,
+              )}
+              onOpen={setOpen}
+            />
+          </Row>
+        ))}
     </>
   );
 }
