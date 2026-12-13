@@ -158,10 +158,7 @@ function SendingDialog({
           onSubmit={submit}
           className="border-t border-line pt-3"
         >
-          <Field
-            label="Default"
-            hint="Built-in: straight to each recipient's server, on port 25."
-          >
+          <Field label="Default">
             <Select value={relay} onChange={(e) => setRelay(e.target.value)}>
               <option value="">Built-in</option>
               {relays.map((r) => (

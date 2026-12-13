@@ -5,6 +5,7 @@ import { PortList, PortsDialog } from "@app/pages/admin/Ports";
 import {
   Facts,
   Section,
+  Tag,
   sizeText,
   stored,
   when,
@@ -53,14 +54,19 @@ export function MailServer({
           [
             "DNS records",
             // Published by mailio through the DNS API, with how that last went, or by hand.
-            mail.dns_api && !mail.staging ? (
+            mail.dns_api && !mail.staging && mail.published ? (
               <span className="flex flex-col">
-                DNS API
-                {mail.published ? (
-                  <Tried label="Failed" t={mail.published} />
-                ) : (
-                  <span className="text-xs text-faint">Not tried yet</span>
-                )}
+                <span>
+                  DNS API
+                  {mail.published.error ? <Tag bad>!</Tag> : <Tag>ok</Tag>}
+                  <span className="text-faint">
+                    {" "}
+                    • {when(mail.published.at)}
+                  </span>
+                </span>
+                {mail.published.error ? (
+                  <span className="text-accent">{mail.published.error}</span>
+                ) : null}
               </span>
             ) : mail.dns_api ? (
               "DNS API"

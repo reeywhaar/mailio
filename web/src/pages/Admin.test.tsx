@@ -1261,9 +1261,7 @@ test("the mail server says when the DNS API last failed, publishing or renewing"
     }),
   });
   mount();
-  expect(
-    await screen.findByText("Failed: dns api: connection refused"),
-  ).toBeTruthy();
+  expect(await screen.findByText("dns api: connection refused")).toBeTruthy();
   expect(screen.getByText("Renewal failed: acme: rate limited")).toBeTruthy();
 });
 
@@ -1281,8 +1279,8 @@ test("the mail server says the DNS API works after it last published", async () 
     }),
   });
   mount();
-  expect(await screen.findByText("Working")).toBeTruthy();
-  expect(screen.queryByText(/failed/i)).toBeNull();
+  expect(await screen.findByText("ok")).toBeTruthy();
+  expect(screen.queryByText("!")).toBeNull();
 });
 
 test("a record DNS serves otherwise is marked on the row and in the dialog, with what was found", async () => {
