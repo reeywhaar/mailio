@@ -47,9 +47,9 @@ const (
 	// for the private and loopback ranges, or "none". Unset, "private".
 	TrustedProxiesEnv = "MAILIO_TRUSTED_PROXIES"
 
-	// StagingEnv, true, keeps mailio from reaching out on its own: Let's Encrypt, the DNS API and
-	// the DNS record checks are off, for a copy run on a laptop or a test box with domains that
-	// exist nowhere.
+	// StagingEnv, true, keeps mailio from reaching out on its own: Let's Encrypt, the DNS API, the
+	// DNS record checks and the hourly port checks are off, for a copy run on a laptop or a test
+	// box with domains that exist nowhere.
 	StagingEnv = "MAILIO_STAGING"
 )
 

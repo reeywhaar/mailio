@@ -104,6 +104,28 @@ export type MailStatus = {
   published: Try | null;
   /** How renewing the certificate through it last went, null before the first try. */
   renewed: Try | null;
+  /** What is known about the mail ports, null when the mail server is not running. */
+  ports: PortsStatus | null;
+};
+
+/** One check's answer, in a few words. */
+export type PortOutcome = { ok: boolean; text: string };
+
+/**
+ * Each mail port: when a public address last reached it, null if none has since `since`, and the
+ * last check, from here (mailio dialing its own name) and from outside (check-host.net), null
+ * before the first. outbound is port 25 going out, which built-in sending needs.
+ */
+export type PortsStatus = {
+  since: number;
+  inbound: {
+    port: number;
+    seen: number | null;
+    own: PortOutcome | null;
+    outside: PortOutcome | null;
+  }[];
+  outbound: PortOutcome | null;
+  checked_at: number | null;
 };
 
 /** A background job's last try: when, and its error, null for one that worked. */
@@ -267,6 +289,10 @@ export const spendAdminLink = (token: string, name: string, password: string) =>
   });
 
 export const getMail = () => request<MailStatus>("/api/mail");
+
+/** Checks every mail port now, from here and from outside, and outbound 25. */
+export const checkPorts = () =>
+  request<PortsStatus>("/api/ports/check", { method: "POST" });
 
 export const getSettings = () => request<Settings>("/api/settings");
 

@@ -8,7 +8,6 @@ package imapd
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -163,11 +162,6 @@ func (s *Server) Serve(ln net.Listener) error { return s.srv.Serve(ln) }
 
 // Close stops listening and closes every connection.
 func (s *Server) Close() error { return s.srv.Close() }
-
-// Listen is 993 with TLS from cfg.
-func Listen(addr string, cfg *tls.Config) (net.Listener, error) {
-	return tls.Listen("tcp", addr, cfg)
-}
 
 type logger struct{ log *slog.Logger }
 

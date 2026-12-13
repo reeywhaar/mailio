@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import type { Account, MailStatus, Try } from "@app/api/admin";
+import { PortList, PortsDialog } from "@app/pages/admin/Ports";
 import {
   Facts,
   Section,
@@ -28,14 +29,16 @@ export function MailServer({
       ? `Let's Encrypt, until ${new Date(cert.not_after * 1000).toLocaleDateString(undefined, { dateStyle: "medium" })}`
       : "Self-signed";
   const renewal = mail.renewed?.error ? mail.renewed : null;
+  const [ports, setPorts] = useState(false);
   return (
     <Section title="Mail server">
       <Facts
         boxed
         items={[
           ["Host", <span className="font-mono">{mail.host}</span>],
-          ["IMAP", "993"],
-          ["SMTP", "465, 587"],
+          mail.ports
+            ? ["Ports", <PortList ports={mail.ports} />, () => setPorts(true)]
+            : ["Ports", "993, 465, 587, 25"],
           [
             "Certificate",
             renewal ? (
@@ -47,19 +50,24 @@ export function MailServer({
               certificate
             ),
           ],
-          ["DNS records", mail.dns_api ? "DNS API" : "By hand"],
-          ...(mail.dns_api && !mail.staging
-            ? ([
-                [
-                  "DNS API",
-                  mail.published ? (
-                    <Tried label="Failed" t={mail.published} />
-                  ) : (
-                    "Not tried yet"
-                  ),
-                ],
-              ] as [string, ReactNode][])
-            : []),
+          [
+            "DNS records",
+            // Published by mailio through the DNS API, with how that last went, or by hand.
+            mail.dns_api && !mail.staging ? (
+              <span className="flex flex-col">
+                DNS API
+                {mail.published ? (
+                  <Tried label="Failed" t={mail.published} />
+                ) : (
+                  <span className="text-xs text-faint">Not tried yet</span>
+                )}
+              </span>
+            ) : mail.dns_api ? (
+              "DNS API"
+            ) : (
+              "By hand"
+            ),
+          ],
           ["Messages", all.messages.toLocaleString()],
           ["Size", sizeText(all.bytes)],
           ...(mail.staging
@@ -67,13 +75,20 @@ export function MailServer({
                 [
                   "Staging",
                   <span className="text-warn">
-                    Let's Encrypt, DNS API and DNS checks off
+                    Let's Encrypt, DNS API, DNS and hourly port checks off
                   </span>,
                 ],
               ] as [string, ReactNode][])
             : []),
         ]}
       />
+      {mail.ports ? (
+        <PortsDialog
+          open={ports}
+          ports={mail.ports}
+          onClose={() => setPorts(false)}
+        />
+      ) : null}
     </Section>
   );
 }

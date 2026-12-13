@@ -35,10 +35,11 @@ admin interface. The environment is only for what must be true before the proces
 
 For a copy run on a laptop or a test box, with domains such as `example.localhost` that exist
 nowhere. Set to `true`, mailio asks Let's Encrypt for nothing and keeps its self-signed
-certificate, publishes nothing through the DNS API even when `MAILIO_DNS_API_URL` is set, and
-checks no records; the admin interface says so. Mail is still received, read and sent. Anything
-but `true`, `false`, `1` or `0` refuses to start, since a typo that left it off would ask Let's
-Encrypt for a certificate from the laptop.
+certificate, publishes nothing through the DNS API even when `MAILIO_DNS_API_URL` is set,
+checks no records, and checks its ports only when an admin presses Check now; the admin
+interface says so. Mail is still received, read and sent. Anything but `true`, `false`, `1` or
+`0` refuses to start, since a typo that left it off would ask Let's Encrypt for a certificate
+from the laptop.
 
 ## `MAILIO_PUBLIC_URL` is required and never inferred
 
@@ -303,6 +304,26 @@ lock everybody out.
 | 993 | mail clients read; TLS from the first byte | yes |
 
 There is no plain IMAP on 143 and no POP3: a password never crosses the wire unencrypted.
+
+## The admin interface says whether the mail ports are open
+
+A new server's firewall, the provider's or the host's, is what usually keeps mail out, so the
+Mail server card lists each port with what it is for and how its last check went, ok or !, and
+the row opens a dialog with three things about every port, since no one of them is enough:
+
+- **Last reached:** when a public address last connected, since mailio started. Scanners and
+  mail clients reach an open port within hours, so one nothing has reached in a day is likely
+  closed.
+- **From here:** mailio dials its own name and finds its own certificate. On most hosts that
+  never leaves the machine, so it can pass while a firewall in front blocks everyone else; it
+  catches a port Docker does not publish, or another server answering instead.
+- **From outside:** check-host.net, a third party, connects from three places picked at random.
+  Open from any of them is open.
+
+The check also dials Gmail's mail server on 25 and waits for its greeting: a provider that blocks
+outbound 25 never lets it through, and built-in sending needs it. It runs half a minute after
+start and every hour after, and at once on Check now in that dialog. A port closing, or
+opening again, is logged as `port closed` or `port open`, with the port and where from.
 
 ## The mail ports have their own certificate
 

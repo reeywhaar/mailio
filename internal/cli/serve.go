@@ -2,9 +2,11 @@ package cli
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -25,6 +27,7 @@ import (
 	"mailio/internal/dnssync"
 	"mailio/internal/imapd"
 	"mailio/internal/outbound"
+	"mailio/internal/ports"
 	"mailio/internal/smtpd"
 	"mailio/internal/status"
 	"mailio/internal/store"
@@ -78,20 +81,43 @@ func serveCmd() *cobra.Command {
 			// How publishing the records and renewing the certificate last went, both through the
 			// DNS API, for the admin interface to show; logged as well, as each happens.
 			var published, renewed status.Last
+			// Who reaches each mail port, and the last check of them, for the admin interface.
+			watch := ports.New(cfg.MailHost, func() string {
+				if c := mgr.Current(); c != nil {
+					return c.Chain
+				}
+				return ""
+			})
 			admin := &http.Server{
 				Addr:              app.ListenAddr,
-				Handler:           api.New(cfg, log, st, mailService{mgr, sender, &published, &renewed}, dnsStatus, web(log)),
+				Handler:           api.New(cfg, log, st, mailService{mgr, sender, &published, &renewed, watch}, dnsStatus, web(log)),
 				ReadHeaderTimeout: 10 * time.Second,
 			}
 			imap := imapd.New(st, log)
 			inbound := smtpd.NewInbound(st, log, cfg.MailHost, smtpd.Checks{Host: cfg.MailHost}).Server(tlsCfg)
-			inbound.Addr = app.SMTPAddr
 			sub := smtpd.NewSubmission(st, log, cfg.MailHost, sender)
 			submission := sub.Server(tlsCfg)
-			submission.Addr = app.SubmissionAddr
 			submissions := sub.Server(tlsCfg)
-			submissions.Addr = app.SubmissionsAddr
-			imapLn, err := imapd.Listen(app.IMAPAddr, tlsCfg)
+			listen := func(addr string, port int) (net.Listener, error) {
+				ln, err := net.Listen("tcp", addr)
+				if err != nil {
+					return nil, err
+				}
+				return watch.Listener(ln, port), nil
+			}
+			smtpLn, err := listen(app.SMTPAddr, 25)
+			if err != nil {
+				return err
+			}
+			submissionLn, err := listen(app.SubmissionAddr, 587)
+			if err != nil {
+				return err
+			}
+			submissionsLn, err := listen(app.SubmissionsAddr, 465)
+			if err != nil {
+				return err
+			}
+			imapLn, err := listen(app.IMAPAddr, 993)
 			if err != nil {
 				return err
 			}
@@ -110,20 +136,21 @@ func serveCmd() *cobra.Command {
 			}
 			switch {
 			case cfg.Staging:
-				log.Warn("staging run: Let's Encrypt, the DNS API and the DNS record checks are off, and the mail ports keep a self-signed certificate")
+				log.Warn("staging run: Let's Encrypt, the DNS API, the DNS record checks and the hourly port checks are off, and the mail ports keep a self-signed certificate")
 			case dnsAPI == nil:
 				log.Warn("no DNS API: publish the DNS records shown in the admin interface by hand, and the mail ports keep a self-signed certificate")
 			}
 			if !cfg.Staging {
 				background.Go(func() { keepDNS(ctx, st, dnsAPI, keeper, &published, cfg.MailHost, log) })
+				background.Go(func() { watch.Run(ctx, log) })
 			}
 
 			errc := make(chan error, 5)
 			go func() { errc <- admin.ListenAndServe() }()
-			go func() { errc <- inbound.ListenAndServe() }()
-			go func() { errc <- submission.ListenAndServe() }()
-			go func() { errc <- submissions.ListenAndServeTLS() }()
-			go func() { errc <- imap.Serve(imapLn) }()
+			go func() { errc <- inbound.Serve(smtpLn) }()
+			go func() { errc <- submission.Serve(submissionLn) }()
+			go func() { errc <- submissions.Serve(tls.NewListener(submissionsLn, tlsCfg)) }()
+			go func() { errc <- imap.Serve(tls.NewListener(imapLn, tlsCfg)) }()
 			log.Info("listening", "admin", app.ListenAddr, "smtp", app.SMTPAddr, "submission", app.SubmissionAddr,
 				"submissions", app.SubmissionsAddr, "imap", app.IMAPAddr, "mail_host", cfg.MailHost,
 				"backups", cfg.BackupURL != "")
@@ -210,7 +237,10 @@ type mailService struct {
 	sender    *outbound.Sender
 	published *status.Last
 	renewed   *status.Last
+	ports     *ports.Watch
 }
+
+func (m mailService) Ports() api.Ports { return m.ports }
 
 func (m mailService) Certificate() *store.Certificate { return m.certs.Current() }
 func (m mailService) Published() status.Try           { return m.published.Get() }

@@ -379,8 +379,9 @@ run("docker", [
 ]);
 
 // What each run makes up for itself, as each install does: the logins of credentials past the
-// first, every domain's DKIM key, where it is signed in from, and when an invitation expires.
-// Drawn as the same made-up values every run, so a run with nothing changed changes nothing.
+// first, every domain's DKIM key, where it is signed in from, when an invitation expires, and when
+// mailio started. Drawn as the same made-up values every run, so a run with nothing changed
+// changes nothing.
 const pinned = {};
 let tag = 0;
 for (const a of await api("GET", "/api/accounts"))
@@ -402,6 +403,9 @@ for (const s of await api("GET", "/api/sessions"))
 const moments = [];
 for (const i of await api("GET", "/api/invitations"))
   moments.push([i.expires_at, Date.parse(now) / 1000 + 86400]);
+// And when mailio started, which Ports counts from: drawn as the mail's `now`.
+const ports = (await api("GET", "/api/mail")).ports;
+if (ports) moments.push([ports.since, Date.parse(now) / 1000]);
 
 /** Base64 that reads as an RSA public key, the same for a domain every time. */
 function madeUpKey(seed, length) {

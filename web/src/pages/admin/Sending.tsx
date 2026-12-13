@@ -196,7 +196,8 @@ function TestRelayDialog({
   onClose: () => void;
 }) {
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: listAccounts });
-  const addresses = (accounts.data ?? []).map((a) => a.address).sort();
+  // In the API's order: by domain, then name.
+  const addresses = (accounts.data ?? []).map((a) => a.address);
   const { save, busy, error } = useSave();
   const [draft, setDraft] = useDraft(open, () => ({
     from: addresses[0] ?? TYPED,

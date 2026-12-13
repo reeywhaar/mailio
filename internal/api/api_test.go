@@ -23,6 +23,7 @@ import (
 
 	"mailio/internal/config"
 	"mailio/internal/dnscheck"
+	"mailio/internal/ports"
 	"mailio/internal/seal"
 	"mailio/internal/status"
 	"mailio/internal/store"
@@ -258,7 +259,7 @@ func TestEveryAdminRouteNeedsASession(t *testing.T) {
 		{"GET", "/api/invitations"}, {"POST", "/api/invitations"}, {"DELETE", "/api/invitations/iv_x"},
 		{"GET", "/api/relays"}, {"POST", "/api/relays"}, {"PUT", "/api/relays/rl_x"}, {"DELETE", "/api/relays/rl_x"},
 		{"POST", "/api/relays/rl_x/test"}, {"GET", "/api/settings"}, {"PUT", "/api/settings"}, {"GET", "/api/queue"},
-		{"GET", "/api/me"}, {"DELETE", "/api/session"},
+		{"GET", "/api/me"}, {"DELETE", "/api/session"}, {"POST", "/api/ports/check"},
 	} {
 		if code, _ := h.do(c[0], c[1], map[string]any{}); code != http.StatusUnauthorized {
 			t.Errorf("%s %s: %d", c[0], c[1], code)
@@ -1025,6 +1026,74 @@ type fakeMail struct {
 	// tested is each relay test, "label from to", and refusal what the relay answers them with.
 	tested  *[]string
 	refusal error
+	ports   *fakePorts
+}
+
+func (f fakeMail) Ports() Ports {
+	if f.ports == nil {
+		return &fakePorts{}
+	}
+	return f.ports
+}
+
+// fakePorts is the mail ports as far as the admin interface goes: what reached them, and a check
+// whose answer is fixed.
+type fakePorts struct {
+	since  time.Time
+	seen   map[int]time.Time
+	last   *ports.Result
+	checks int
+}
+
+func (p *fakePorts) Since() time.Time        { return p.since }
+func (p *fakePorts) Seen() map[int]time.Time { return p.seen }
+func (p *fakePorts) Last() *ports.Result     { return p.last }
+func (p *fakePorts) Check(context.Context) *ports.Result {
+	p.checks++
+	p.last = &ports.Result{
+		At:       p.since.Add(time.Hour),
+		Own:      map[int]ports.Outcome{25: {OK: true, Text: "OK"}, 993: {Text: "refused"}},
+		Outside:  map[int]ports.Outcome{25: {OK: true, Text: "Open from 3 of 3 places"}},
+		Outbound: ports.Outcome{Text: "Blocked: timed out"},
+	}
+	return p.last
+}
+
+// The mail status says when each port was last reached from outside, and a check adds how it
+// answers from here and from outside, and whether mail leaves on 25.
+func TestTheMailStatusSaysWhatIsKnownAboutThePorts(t *testing.T) {
+	since := time.Unix(1_800_000_000, 0)
+	fake := &fakePorts{since: since, seen: map[int]time.Time{25: since.Add(time.Minute)}}
+	h := signIn(t, newHarnessMail(t, nil, fakeMail{ports: fake}))
+	_, got := h.do("GET", "/api/mail", nil)
+	p, _ := got["ports"].(map[string]any)
+	inbound, _ := p["inbound"].([]any)
+	if p["since"] != float64(since.Unix()) || len(inbound) != 4 || p["checked_at"] != nil || p["outbound"] != nil {
+		t.Fatalf("ports: %v", got["ports"])
+	}
+	first, second := inbound[0].(map[string]any), inbound[1].(map[string]any)
+	if first["port"] != float64(25) || first["seen"] != float64(since.Unix()+60) || first["own"] != nil {
+		t.Errorf("25 before a check: %v", first)
+	}
+	if second["port"] != float64(465) || second["seen"] != nil {
+		t.Errorf("465, never reached: %v", second)
+	}
+
+	code, p := h.do("POST", "/api/ports/check", nil)
+	if code != http.StatusOK || fake.checks != 1 {
+		t.Fatalf("check: %d, %d checks", code, fake.checks)
+	}
+	inbound = p["inbound"].([]any)
+	first, last := inbound[0].(map[string]any), inbound[3].(map[string]any)
+	if fmt.Sprint(first["own"]) != "map[ok:true text:OK]" || fmt.Sprint(first["outside"]) != "map[ok:true text:Open from 3 of 3 places]" {
+		t.Errorf("25 after a check: %v", first)
+	}
+	if fmt.Sprint(last["own"]) != "map[ok:false text:refused]" || last["outside"] != nil {
+		t.Errorf("993 after a check: %v", last)
+	}
+	if fmt.Sprint(p["outbound"]) != "map[ok:false text:Blocked: timed out]" || p["checked_at"] != float64(since.Unix()+3600) {
+		t.Errorf("after a check: %v", p)
+	}
 }
 
 func (fakeMail) Certificate() *store.Certificate { return nil }

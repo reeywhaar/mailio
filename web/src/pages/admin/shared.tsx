@@ -459,30 +459,48 @@ export function Facts({
   items,
   boxed = false,
 }: {
-  items: [string, ReactNode][];
+  /**
+   * Each a label, words or words and a Tag, and its value; in a card, a third, what pressing the
+   * row does, makes the row a button that opens its dialog.
+   */
+  items: [ReactNode, ReactNode, (() => void)?][];
   /** A card of its own, a line between rows, as the page's sections are; not inside a dialog. */
   boxed?: boolean;
 }) {
   if (boxed) {
     return (
-      <dl className="grid grid-cols-[auto_1fr] divide-y divide-line rounded-md border border-line bg-bg text-sm">
-        {items.map(([label, value]) => (
+      <dl className="grid grid-cols-[auto_1fr] divide-y divide-line overflow-hidden rounded-md border border-line bg-bg text-sm">
+        {items.map(([label, value, onClick], i) => {
+          const key = typeof label === "string" ? label : i;
           // A subgrid, so every row's labels share one column.
-          <div
-            key={label}
-            className="col-span-2 grid grid-cols-subgrid gap-x-4 px-3 py-2"
-          >
-            <dt className="text-muted">{label}</dt>
-            <dd className="min-w-0 break-words">{value}</dd>
-          </div>
-        ))}
+          return onClick ? (
+            <div key={key} className="col-span-2 grid grid-cols-subgrid">
+              <button
+                type="button"
+                onClick={onClick}
+                className="col-span-2 grid grid-cols-subgrid gap-x-4 px-3 py-2 text-left hover:bg-fill focus-visible:bg-fill focus-visible:outline-none"
+              >
+                <span className="text-muted">{label}</span>
+                <span className="min-w-0 break-words">{value}</span>
+              </button>
+            </div>
+          ) : (
+            <div
+              key={key}
+              className="col-span-2 grid grid-cols-subgrid gap-x-4 px-3 py-2"
+            >
+              <dt className="text-muted">{label}</dt>
+              <dd className="min-w-0 break-words">{value}</dd>
+            </div>
+          );
+        })}
       </dl>
     );
   }
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-      {items.map(([label, value]) => (
-        <Fragment key={label}>
+      {items.map(([label, value], i) => (
+        <Fragment key={typeof label === "string" ? label : i}>
           <dt className="text-muted">{label}</dt>
           <dd className="min-w-0 break-words">{value}</dd>
         </Fragment>

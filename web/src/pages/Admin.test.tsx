@@ -12,6 +12,7 @@ import type {
   Account,
   Admin as AdminT,
   Domain,
+  PortsStatus,
   Relay,
   Session,
   Settings,
@@ -1114,6 +1115,91 @@ test("each admin's row has a reset or a new link for another and a delete for ea
   expect(writes(sent)).toEqual([
     { method: "POST", path: "/api/admins/ad_2/reset", body: undefined },
   ]);
+});
+
+/** A port before any check. */
+const portRow = (port: number, seen: number | null) => ({
+  port,
+  seen,
+  own: null,
+  outside: null,
+});
+
+test("the ports are a row of the Mail server card, with how each check went, opening every port's details and a check of all", async () => {
+  const since = 1_800_000_000;
+  const before: PortsStatus = {
+    since,
+    inbound: [
+      portRow(25, since + 60),
+      portRow(465, null),
+      portRow(587, null),
+      portRow(993, null),
+    ],
+    outbound: null,
+    checked_at: null,
+  };
+  let ports = before;
+  const { sent } = routes({
+    "GET /api/mail": () => ({
+      body: {
+        host: "mail.example.org",
+        dns_api: true,
+        staging: false,
+        certificate: null,
+        published: null,
+        renewed: null,
+        ports,
+      },
+    }),
+    "POST /api/ports/check": () => {
+      ports = {
+        ...before,
+        inbound: before.inbound.map((r) =>
+          r.port === 993
+            ? {
+                ...r,
+                own: { ok: false, text: "refused" },
+                outside: {
+                  ok: false,
+                  text: "Closed from 3 of 3 places: Connection timed out",
+                },
+              }
+            : {
+                ...r,
+                own: { ok: true, text: "OK" },
+                outside: { ok: true, text: "Open from 3 of 3 places" },
+              },
+        ),
+        outbound: { ok: false, text: "Blocked: timed out" },
+        checked_at: since + 3600,
+      };
+      return { body: ports };
+    },
+  });
+  mount();
+  // The Mail server card's row opens every port's details; before a check, none says how it went.
+  const row = await screen.findByRole("button", { name: /^Ports/ });
+  expect(within(row).queryByText("!")).toBeNull();
+  fireEvent.click(row);
+  const d = within(dialog("Ports"));
+  const line = (text: string) =>
+    within(d.getByText(text, { selector: "span" }).closest("li")!);
+  expect(d.getAllByText("Never")).toHaveLength(3);
+  expect(d.getAllByText("Not checked yet")).toHaveLength(9);
+
+  fireEvent.click(d.getByRole("button", { name: "Check now" }));
+  expect(
+    await d.findByText("Closed from 3 of 3 places: Connection timed out"),
+  ).toBeTruthy();
+  expect(line("IMAP").getByText("refused")).toBeTruthy();
+  expect(line("IMAP").getByText("!")).toBeTruthy();
+  expect(line("SMTP").getByText("ok")).toBeTruthy();
+  expect(line("Outgoing").getByText("Blocked: timed out")).toBeTruthy();
+  expect(writes(sent)).toEqual([
+    { method: "POST", path: "/api/ports/check", body: undefined },
+  ]);
+  fireEvent.click(d.getByRole("button", { name: "Done" }));
+  expect(within(row).getAllByText("!")).toHaveLength(2);
 });
 
 test("the mail server says when the DNS API last failed, publishing or renewing", async () => {

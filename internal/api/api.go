@@ -18,6 +18,7 @@ import (
 	"mailio/internal/config"
 	"mailio/internal/dnscheck"
 	"mailio/internal/dnssync"
+	"mailio/internal/ports"
 	"mailio/internal/status"
 	"mailio/internal/store"
 )
@@ -37,11 +38,21 @@ type Mail interface {
 	Certificate() *store.Certificate
 	// TestRelay sends one message from from to to through r, now, and returns the relay's answer.
 	TestRelay(ctx context.Context, r *store.Relay, from, to string) error
+	// Ports is what is known about the mail ports, and the way to check them now.
+	Ports() Ports
 	Wake()
 	// Published and Renewed are how publishing the records and renewing the certificate, both
 	// through the DNS API, last went.
 	Published() status.Try
 	Renewed() status.Try
+}
+
+// Ports is the mail ports as the admin interface sees them: who reached them, and the last check.
+type Ports interface {
+	Since() time.Time
+	Seen() map[int]time.Time
+	Last() *ports.Result
+	Check(ctx context.Context) *ports.Result
 }
 
 // DNS is what the admin interface asks of the records each domain should have. Nil in tests about
@@ -113,6 +124,7 @@ func New(cfg *config.Config, log *slog.Logger, st *store.Store, mail Mail, dns D
 	s.mux.Handle("DELETE /api/accounts/{id}/mail", s.requireAdmin(s.clearMail))
 
 	s.mux.Handle("GET /api/mail", s.requireAdmin(s.mailStatus))
+	s.mux.Handle("POST /api/ports/check", s.requireAdmin(s.checkPorts))
 	s.mux.Handle("GET /api/settings", s.requireAdmin(s.getSettings))
 	s.mux.Handle("PUT /api/settings", s.requireAdmin(s.putSettings))
 	s.mux.Handle("GET /api/relays", s.requireAdmin(s.listRelays))
