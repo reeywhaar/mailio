@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   createRelay,
   deleteRelay,
+  BUILT_IN,
   listAccounts,
   setSettings,
   testRelay,
@@ -38,7 +39,7 @@ export function Sending({
   return (
     <Section
       title="Sending"
-      action={<Button onClick={() => setOpen(true)}>Configure sending…</Button>}
+      action={<Button onClick={() => setOpen(true)}>Configure sending</Button>}
     >
       <Facts
         boxed
@@ -76,7 +77,7 @@ function SendingDialog({
   const [relay, setRelay] = useDraft(open, () => settings.relay_id ?? "");
   // The relay being edited; null adds one. undefined is no dialog.
   const [editing, setEditing] = useState<Relay | null | undefined>(undefined);
-  const [testing, setTesting] = useState<Relay | null>(null);
+  const [testing, setTesting] = useState<Via | null>(null);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -109,39 +110,49 @@ function SendingDialog({
             Add relay
           </Button>
         </div>
-        {relays.length ? (
-          <ul className="divide-y divide-line rounded-md border border-line bg-bg">
-            {relays.map((r) => (
-              <Item
-                key={r.id}
-                title={r.label}
-                detail={`${r.host}:${r.port}`}
-                actions={
-                  <>
-                    <Button disabled={busy} onClick={() => setTesting(r)}>
-                      Test…
-                    </Button>
-                    <Button disabled={busy} onClick={() => setEditing(r)}>
-                      Edit…
-                    </Button>
-                    <DeleteButton
-                      disabled={busy}
-                      what="relay"
-                      facts={[
-                        ["Label", r.label],
-                        ["Host", `${r.host}:${r.port}`],
-                      ]}
-                      note="A relay that is the default or a domain's is kept until it is not."
-                      onDelete={() => deleteRelay(r.id)}
-                    />
-                  </>
-                }
-              />
-            ))}
-          </ul>
-        ) : (
-          <p className="text-faint">No relays yet.</p>
-        )}
+        <ul
+          aria-label="Relays"
+          className="divide-y divide-line rounded-md border border-line bg-bg"
+        >
+          <Item
+            title="Built-in"
+            actions={
+              <Button disabled={busy} onClick={() => setTesting(builtIn)}>
+                Test
+              </Button>
+            }
+          >
+            {/* Words rather than a host, so not in a host's mono. */}
+            <span className="text-muted">Each recipient's server, port 25</span>
+          </Item>
+          {relays.map((r) => (
+            <Item
+              key={r.id}
+              title={r.label}
+              detail={`${r.host}:${r.port}`}
+              actions={
+                <>
+                  <Button disabled={busy} onClick={() => setTesting(via(r))}>
+                    Test
+                  </Button>
+                  <Button disabled={busy} onClick={() => setEditing(r)}>
+                    Edit
+                  </Button>
+                  <DeleteButton
+                    disabled={busy}
+                    what="relay"
+                    facts={[
+                      ["Label", r.label],
+                      ["Host", `${r.host}:${r.port}`],
+                    ]}
+                    note="A relay that is the default or a domain's is kept until it is not."
+                    onDelete={() => deleteRelay(r.id)}
+                  />
+                </>
+              }
+            />
+          ))}
+        </ul>
         <form
           id="sending"
           onSubmit={submit}
@@ -169,14 +180,29 @@ function SendingDialog({
         onClose={() => setEditing(undefined)}
       />
       {testing ? (
-        <TestRelayDialog
-          open
-          relay={testing}
-          onClose={() => setTesting(null)}
-        />
+        <TestRelayDialog open via={testing} onClose={() => setTesting(null)} />
       ) : null}
     </Dialog>
   );
+}
+
+/** Where a test goes out: through a relay, or built-in, straight to the recipient's server. */
+type Via = { id: string; label: string; where: string; builtIn: boolean };
+
+const builtIn: Via = {
+  id: BUILT_IN,
+  label: "Built-in",
+  where: "Each recipient's server, port 25",
+  builtIn: true,
+};
+
+function via(r: Relay): Via {
+  return {
+    id: r.id,
+    label: r.label,
+    where: `${r.host}:${r.port}`,
+    builtIn: false,
+  };
 }
 
 /** The From choice that is typed rather than an account's. */
@@ -188,11 +214,11 @@ const TYPED = "";
  */
 function TestRelayDialog({
   open,
-  relay,
+  via: v,
   onClose,
 }: {
   open: boolean;
-  relay: Relay;
+  via: Via;
   onClose: () => void;
 }) {
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: listAccounts });
@@ -214,7 +240,7 @@ function TestRelayDialog({
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     await save(async () => {
-      await testRelay(relay.id, from, to);
+      await testRelay(v.id, from, to);
       setSent({ from, to });
     });
   };
@@ -238,7 +264,7 @@ function TestRelayDialog({
               variant="solid"
               disabled={busy || !from || !to}
             >
-              Send
+              {busy ? "Sending…" : "Send"}
             </Button>
           </>
         )
@@ -248,27 +274,32 @@ function TestRelayDialog({
         <div className="flex flex-col gap-3 text-sm">
           <Facts
             items={[
-              ["Relay", relay.label],
+              ["Via", v.label],
               ["From", sent.from],
               ["To", sent.to],
             ]}
           />
           <p className="text-muted">
-            The relay accepted it. Whether it arrives is up to the servers after
-            it.
+            {v.builtIn
+              ? "The recipient's server accepted it."
+              : "The relay accepted it. Whether it arrives is up to the servers after it."}
           </p>
         </div>
       ) : (
         <form id="test-relay" className="flex flex-col gap-3" onSubmit={submit}>
           <Facts
             items={[
-              ["Relay", relay.label],
-              ["Host", `${relay.host}:${relay.port}`],
+              ["Via", v.label],
+              ["Host", v.where],
             ]}
           />
           <Field
             label="From"
-            hint="An address the relay sends for: often only the one it signs in as."
+            hint={
+              v.builtIn
+                ? undefined
+                : "An address the relay sends for: often only the one it signs in as."
+            }
           >
             <Select
               value={draft.from}

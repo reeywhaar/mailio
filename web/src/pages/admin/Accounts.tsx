@@ -574,7 +574,7 @@ function AccountDialog({
                 actions={
                   <>
                     <Button disabled={busy} onClick={() => setCredential(c)}>
-                      New password…
+                      New password
                     </Button>
                     <DeleteButton
                       disabled={busy}

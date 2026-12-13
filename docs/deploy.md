@@ -144,7 +144,7 @@ docker exec mailio mailio admin reset
 ```
 
 prints a new link. A link works once, for a day, and each new one ends the one before.
-`mailio admin reset <name>` resets that one admin instead, as Reset password… does, and
+`mailio admin reset <name>` resets that one admin instead, as Reset password does, and
 `mailio admin invite [name]` invites one, as Add admin does; each prints the link.
 
 This is the one place a token is logged: the startup line is the only way into a fresh instance.
@@ -391,9 +391,10 @@ one when nothing signed with it is still in flight.
 ## Sending goes through a relay, or is built-in
 
 Many hosting providers block outbound port 25. Relays are a list under Sending → Configure
-sending…, each with a label of its own, added and changed in a dialog, with Test… to send a
-message through it, from an account's address or one typed, to anybody. The default is one of
-them, or **built-in**: mailio delivering to each recipient's MX itself.
+sending, each with a label of its own, added and changed in a dialog, with Test to send a message
+through it, from an account's address or one typed, to anybody. The default is one of them, or
+**built-in**: mailio delivering to each recipient's MX itself, which the list's first row tests
+the same way.
 A domain can use another relay, or built-in, in its settings, and so can an account in its own;
 the relay a message goes through is the sending account's, else its domain's, else the default.
 A relay that is the default, a domain's or an account's cannot be deleted until it is not.

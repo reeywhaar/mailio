@@ -46,7 +46,7 @@ export function Defaults({ settings }: { settings: Settings }) {
   return (
     <Section
       title="Defaults"
-      action={<Button onClick={() => setOpen(true)}>Change…</Button>}
+      action={<Button onClick={() => setOpen(true)}>Change</Button>}
     >
       <Facts
         boxed

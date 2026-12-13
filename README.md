@@ -96,8 +96,8 @@ admin interface, not a mailbox. Then, in the admin interface:
 
    [![An account's settings](docs/screenshots/account.png)](docs/screenshots/account.png)
 
-3. **Add a relay** under Sending → Configure sending…, if the host's provider blocks outbound
-   port 25, send a test through it with Test…, and make it the default.
+3. **Add a relay** under Sending → Configure sending, if the host's provider blocks outbound
+   port 25, send a test through it with Test, and make it the default.
 
    [![Sending](docs/screenshots/sending.png)](docs/screenshots/sending.png)
 

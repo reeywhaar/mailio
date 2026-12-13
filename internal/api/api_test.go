@@ -1102,8 +1102,12 @@ func (f fakeMail) Published() status.Try         { return f.published }
 func (f fakeMail) Renewed() status.Try           { return f.renewed }
 
 func (f fakeMail) TestRelay(_ context.Context, r *store.Relay, from, to string) error {
+	label := "built-in"
+	if r != nil {
+		label = r.Label
+	}
 	if f.tested != nil {
-		*f.tested = append(*f.tested, r.Label+" "+from+" "+to)
+		*f.tested = append(*f.tested, label+" "+from+" "+to)
 	}
 	return f.refusal
 }
@@ -1125,6 +1129,12 @@ func TestARelaysTestSendsFromAndToTheAddressesGiven(t *testing.T) {
 	}
 	if code, body := h.do("POST", test, map[string]any{"from": "me@example.org", "to": ""}); code != http.StatusBadRequest || !strings.HasPrefix(body["message"].(string), "To: ") {
 		t.Errorf("no To: %d %v", code, body)
+	}
+	if code, _ := h.do("POST", "/api/relays/builtin/test", map[string]any{"from": "me@example.org", "to": "someone@example.net"}); code != http.StatusNoContent {
+		t.Errorf("built-in: %d", code)
+	}
+	if len(tested) != 2 || tested[1] != "built-in me@example.org someone@example.net" {
+		t.Errorf("tested: %v", tested)
 	}
 
 	refused := signIn(t, newHarnessMail(t, nil, fakeMail{refusal: errors.New("535 5.7.8 Username and Password not accepted")}))

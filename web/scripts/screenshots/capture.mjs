@@ -559,7 +559,7 @@ const shots = [
     window: [960, 1100],
     element: "dialog[open]",
     margin: 16,
-    go: () => dialog("Configure sending…"),
+    go: () => dialog("Configure sending"),
   },
 ];
 

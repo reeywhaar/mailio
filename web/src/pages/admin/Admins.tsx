@@ -70,7 +70,7 @@ export function Admins({ admins, me }: { admins: Admin[]; me: Admin }) {
                 <>
                   {you ? null : (
                     <Button onClick={() => setResetting(a.id)}>
-                      {a.has_password ? "Reset password…" : "New link…"}
+                      {a.has_password ? "Reset password" : "New link"}
                     </Button>
                   )}
                   <DeleteButton
@@ -111,7 +111,7 @@ export function Admins({ admins, me }: { admins: Admin[]; me: Admin }) {
                   ]}
                   note={
                     inv.kind === "reset"
-                      ? `It stops working, and ${inv.name} stays locked out until there is another: New link…, on their row.`
+                      ? `It stops working, and ${inv.name} stays locked out until there is another: New link, on their row.`
                       : "It stops working, and nobody is let in with it."
                   }
                   onDelete={() => revokeInvitation(inv.id)}
@@ -297,7 +297,7 @@ export function Password() {
   return (
     <Section
       title="Password"
-      action={<Button onClick={() => setOpen(true)}>Change password…</Button>}
+      action={<Button onClick={() => setOpen(true)}>Change password</Button>}
     >
       <p className="text-sm text-muted">
         Changing it signs out every other browser.

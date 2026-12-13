@@ -309,16 +309,24 @@ func (s *Sender) relayClient(ctx context.Context, relay *store.Relay) (*smtp.Cli
 	return c, nil
 }
 
-// TestRelay sends one message from from to to through a relay, now rather than through the queue,
-// and returns the relay's own answer: what an admin checks after typing its details. from is any
+// TestRelay sends one message from from to to through a relay, or built-in when relay is nil,
+// straight to the recipient's server on 25, now rather than through the queue, and returns the
+// answer: what an admin checks after typing a relay's details, or on a new server. from is any
 // address the relay sends for; at a domain here, the message is signed with that domain's key, as
 // an account's mail is.
 func (s *Sender) TestRelay(ctx context.Context, relay *store.Relay, from, to string) error {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	msg, err := s.testMessage(ctx, relay, from, to)
 	if err != nil {
 		return err
+	}
+	if relay == nil {
+		rcpt, err := address.Parse(to)
+		if err != nil {
+			return err
+		}
+		return s.direct(ctx, rcpt.Domain, []store.OutboundRecipient{{ID: 1, Sender: from, Recipient: to}}, msg)[1]
 	}
 	c, err := s.relayClient(ctx, relay)
 	if err != nil {
@@ -356,7 +364,11 @@ func (s *Sender) testMessage(ctx context.Context, relay *store.Relay, from, to s
 	fmt.Fprintf(&b, "From: %s\r\nTo: %s\r\nSubject: Test from %s\r\nDate: %s\r\nMessage-ID: <%s@%s>\r\n",
 		from, to, s.host, time.Now().Format(time.RFC1123Z), hex.EncodeToString(id), sender.Domain)
 	b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n")
-	fmt.Fprintf(&b, "A test from %s, sent through the relay %s, %s:%d.\r\n", s.host, relay.Label, relay.Host, relay.Port)
+	if relay == nil {
+		fmt.Fprintf(&b, "A test from %s, sent straight to the recipient's server.\r\n", s.host)
+	} else {
+		fmt.Fprintf(&b, "A test from %s, sent through the relay %s, %s:%d.\r\n", s.host, relay.Label, relay.Host, relay.Port)
+	}
 
 	d, err := s.st.DomainByName(ctx, sender.Domain)
 	if errors.Is(err, store.ErrNotFound) || err == nil && d.DKIMKey == "" {
@@ -385,6 +397,9 @@ func (s *Sender) direct(ctx context.Context, domain string, rcpts []store.Outbou
 		if err != nil {
 			last = all(rcpts, err)
 			continue
+		}
+		if deadline, ok := ctx.Deadline(); ok {
+			conn.SetDeadline(deadline)
 		}
 		c, err := smtp.NewClient(conn, host)
 		if err != nil {

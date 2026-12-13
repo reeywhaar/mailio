@@ -76,13 +76,19 @@ the change.
 ## Interface
 
 **Every add or change happens in a dialog that holds it until Save.** A button opens it ("Add
-account", "Configure sending…"), or a row does: a list is rows, each a summary of what it is, and
+account", "Configure sending"), or a row does: a list is rows, each a summary of what it is, and
 a click opens its settings. Save sends the whole change at once; a refusal leaves the dialog open
 with the server's sentence and everything chosen in it; closing it forgets the change. So the page
 only ever shows what the server has, and a failed change never leaves it half edited.
 
-A delete is in the dialog of what it deletes and takes two presses. A command whose label ends in
-"…" opens a dialog; one without acts on the press.
+A delete is in the dialog of what it deletes and takes two presses.
+
+**A label ends in "…" for a yes-or-no question and for work still running, and nothing else.**
+
+- Pressing it asks yes or no: "Delete…", "Revoke…", "Sign out…".
+- What it started takes a while, and it says so until done: "Checking…", "Sending…".
+- It opens any other dialog: no "…". "Edit", "Test", "Configure sending", "Change password", "New
+  password": opening the dialog is the command, done, whatever the dialog goes on to do.
 
 ## TypeScript
 

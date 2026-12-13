@@ -25,7 +25,11 @@ export function buttonLook(variant: Variant = "quiet") {
   return `inline-flex items-center gap-1.5 disabled:opacity-50 ${look} ${styles[variant]}`;
 }
 
-/** A label ends in "…" when the command stops to ask, and not when it acts on the press. */
+/**
+ * A label ends in "…" when pressing it asks yes or no (Delete…), or while what it started is
+ * still running (Checking…). One that opens any other dialog has none: opening it is the
+ * command, done.
+ */
 export function Button({
   variant = "quiet",
   className = "",

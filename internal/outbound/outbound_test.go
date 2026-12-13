@@ -765,3 +765,48 @@ func TestARelaysTestSendsOneMessageNow(t *testing.T) {
 		t.Errorf("the queue holds %d", len(q))
 	}
 }
+
+// Built-in's test goes straight to the recipient's MX, past every relay, signed for a domain here,
+// and a refusal is the MX's own answer.
+func TestBuiltInsTestGoesStraightToTheRecipientsServer(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	mx := &relay{refuse: map[string]*gosmtp.SMTPError{
+		"nobody@example.com": {Code: 550, EnhancedCode: gosmtp.EnhancedCode{5, 1, 1}, Message: "No such user"},
+	}}
+	srv := gosmtp.NewServer(&openMX{mx})
+	srv.Domain = "mx.example.com"
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go srv.Serve(ln)
+	defer srv.Close()
+	r.sender.mx = func(_ context.Context, domain string) ([]*net.MX, error) {
+		if domain != "example.com" {
+			t.Errorf("looked up %s", domain)
+		}
+		return []*net.MX{{Host: "mx.example.com.", Pref: 10}}, nil
+	}
+	dial := r.sender.dial
+	r.sender.dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr == "mx.example.com:25" {
+			addr = ln.Addr().String()
+		}
+		return dial(ctx, network, addr)
+	}
+
+	if err := r.sender.TestRelay(ctx, nil, "inbox@example.org", "someone@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.relay.got) != 0 || len(mx.got) != 1 || mx.got[0].rcpts[0] != "someone@example.com" {
+		t.Fatalf("the relay got %d, the MX %+v", len(r.relay.got), mx.got)
+	}
+	if !strings.Contains(string(mx.got[0].data), "sent straight to the recipient's server") ||
+		!strings.Contains(string(mx.got[0].data), "DKIM-Signature") {
+		t.Errorf("the message:\n%s", mx.got[0].data)
+	}
+	if err := r.sender.TestRelay(ctx, nil, "inbox@example.org", "nobody@example.com"); err == nil || !strings.Contains(err.Error(), "No such user") {
+		t.Errorf("a refused recipient: %v", err)
+	}
+}

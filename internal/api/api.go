@@ -36,7 +36,8 @@ func AdminLinkPath(token string) string {
 // something else.
 type Mail interface {
 	Certificate() *store.Certificate
-	// TestRelay sends one message from from to to through r, now, and returns the relay's answer.
+	// TestRelay sends one message from from to to through r, or built-in when r is nil, now, and
+	// returns the answer.
 	TestRelay(ctx context.Context, r *store.Relay, from, to string) error
 	// Ports is what is known about the mail ports, and the way to check them now.
 	Ports() Ports

@@ -119,12 +119,16 @@ func (s *Server) deleteRelay(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// testRelay sends a test message through a relay, from and to the addresses given. A failure is
-// the relay's own answer, so the admin can see which detail is wrong.
+// testRelay sends a test message through a relay, or built-in, its id "builtin", from and to the
+// addresses given. A failure is the relay's or the recipient's server's own answer, so the admin
+// can see which detail is wrong.
 func (s *Server) testRelay(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r, ids.Relay)
-	if !ok {
-		return
+	id := store.ViaBuiltIn
+	if r.PathValue("id") != store.ViaBuiltIn {
+		var ok bool
+		if id, ok = pathID(w, r, ids.Relay); !ok {
+			return
+		}
 	}
 	var req struct {
 		From string `json:"from"`
@@ -143,10 +147,12 @@ func (s *Server) testRelay(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, CodeInvalid, "To: "+err.Error())
 		return
 	}
-	relay, err := s.st.RelayByID(r.Context(), id)
-	if err != nil {
-		s.fail(w, r, err)
-		return
+	var relay *store.Relay
+	if id != store.ViaBuiltIn {
+		if relay, err = s.st.RelayByID(r.Context(), id); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	}
 	if s.mail == nil {
 		refuse(w, http.StatusConflict, CodeConflict, "The mail server is not running.")
@@ -154,7 +160,11 @@ func (s *Server) testRelay(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.mail.TestRelay(r.Context(), relay, from.String(), to.String()); err != nil {
 		s.log.Info("relay test failed", "relay", id, "by", adminOf(r).ID, "error", err)
-		refuse(w, http.StatusBadGateway, CodeRelayFailed, "The relay said: "+err.Error())
+		said := "The relay said: "
+		if relay == nil {
+			said = "The recipient's server said: "
+		}
+		refuse(w, http.StatusBadGateway, CodeRelayFailed, said+err.Error())
 		return
 	}
 	s.log.Info("relay test sent", "relay", id, "by", adminOf(r).ID)
