@@ -152,7 +152,7 @@ func New(cfg *config.Config, log *slog.Logger, st *store.Store, mail Mail, dns D
 	return s
 }
 
-// ServeHTTP logs every request with its status and how long it took.
+// ServeHTTP logs every request with who sent it, its status and how long it took.
 //
 // The path and never the query, so a secret somebody puts in a URL stays out of the log.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -162,7 +162,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/healthz" {
 		return
 	}
-	s.log.Info("request", "method", r.Method, "path", r.URL.Path, "status", rec.status, "took", time.Since(start))
+	s.log.Info("request", "ip", s.clientIP(r), "method", r.Method, "path", r.URL.Path, "status", rec.status, "took", time.Since(start))
 }
 
 type recorder struct {

@@ -1163,3 +1163,13 @@ func TestTheMailStatusSaysHowTheDNSAPILastWent(t *testing.T) {
 		t.Errorf("renewed before any try: %v", got["renewed"])
 	}
 }
+
+// Each request is logged with who sent it.
+func TestARequestIsLoggedWithWhoSentIt(t *testing.T) {
+	h := newHarness(t)
+	h.do("GET", "/api/nope", nil)
+	line := `"msg":"request","ip":"127.0.0.1","method":"GET","path":"/api/nope","status":404`
+	if !strings.Contains(h.log.String(), line) {
+		t.Errorf("no %s in:\n%s", line, h.log.String())
+	}
+}
