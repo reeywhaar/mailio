@@ -31,6 +31,7 @@ import {
   Facts,
   LimitField,
   Summary,
+  FieldRow,
   KeptField,
   daysText,
   daysTyped,
@@ -526,32 +527,34 @@ function AccountDialog({
             ) : null}
           </Select>
         </Field>
-        <LimitField
-          value={draft.limit}
-          onChange={(limit) => setDraft({ ...draft, limit })}
-          inherited={{
-            from: "the domain's",
-            bytes: domain.max_message_bytes ?? settings.max_message_bytes,
-          }}
-        />
-        <KeptField
-          box="Trash"
-          value={draft.trash}
-          onChange={(trash) => setDraft({ ...draft, trash })}
-          inherited={{
-            from: "the domain's",
-            days: domain.trash_days ?? settings.trash_days,
-          }}
-        />
-        <KeptField
-          box="Junk"
-          value={draft.junk}
-          onChange={(junk) => setDraft({ ...draft, junk })}
-          inherited={{
-            from: "the domain's",
-            days: domain.junk_days ?? settings.junk_days,
-          }}
-        />
+        <FieldRow>
+          <LimitField
+            value={draft.limit}
+            onChange={(limit) => setDraft({ ...draft, limit })}
+            inherited={{
+              from: "the domain's",
+              bytes: domain.max_message_bytes ?? settings.max_message_bytes,
+            }}
+          />
+          <KeptField
+            box="Trash"
+            value={draft.trash}
+            onChange={(trash) => setDraft({ ...draft, trash })}
+            inherited={{
+              from: "the domain's",
+              days: domain.trash_days ?? settings.trash_days,
+            }}
+          />
+          <KeptField
+            box="Junk"
+            value={draft.junk}
+            onChange={(junk) => setDraft({ ...draft, junk })}
+            inherited={{
+              from: "the domain's",
+              days: domain.junk_days ?? settings.junk_days,
+            }}
+          />
+        </FieldRow>
         {error ? <p className="text-sm text-accent">{error}</p> : null}
       </form>
 

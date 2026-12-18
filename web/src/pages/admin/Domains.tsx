@@ -28,6 +28,7 @@ import {
   Facts,
   LimitField,
   Row,
+  FieldRow,
   KeptField,
   daysText,
   daysTyped,
@@ -394,26 +395,28 @@ function DomainDialog({
             ))}
           </Select>
         </Field>
-        <LimitField
-          value={draft.limit}
-          onChange={(limit) => set({ limit })}
-          inherited={{
-            from: "the default",
-            bytes: settings.max_message_bytes,
-          }}
-        />
-        <KeptField
-          box="Trash"
-          value={draft.trash}
-          onChange={(trash) => set({ trash })}
-          inherited={{ from: "the default", days: settings.trash_days }}
-        />
-        <KeptField
-          box="Junk"
-          value={draft.junk}
-          onChange={(junk) => set({ junk })}
-          inherited={{ from: "the default", days: settings.junk_days }}
-        />
+        <FieldRow>
+          <LimitField
+            value={draft.limit}
+            onChange={(limit) => set({ limit })}
+            inherited={{
+              from: "the default",
+              bytes: settings.max_message_bytes,
+            }}
+          />
+          <KeptField
+            box="Trash"
+            value={draft.trash}
+            onChange={(trash) => set({ trash })}
+            inherited={{ from: "the default", days: settings.trash_days }}
+          />
+          <KeptField
+            box="Junk"
+            value={draft.junk}
+            onChange={(junk) => set({ junk })}
+            inherited={{ from: "the default", days: settings.junk_days }}
+          />
+        </FieldRow>
         <Field label="DMARC" hint={dmarcHint}>
           <Select
             value={draft.dmarc}

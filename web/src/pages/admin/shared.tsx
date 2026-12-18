@@ -345,6 +345,15 @@ export function LimitField({
   );
 }
 
+/** Fields side by side in a wide dialog, one under another on a phone. */
+export function FieldRow({ children }: { children: ReactNode }) {
+  return (
+    <div className="grid items-start gap-3 sm:auto-cols-fr sm:grid-flow-col">
+      {children}
+    </div>
+  );
+}
+
 /** How long Trash or Junk keeps a message, as the interface writes it: 30 days, or Forever for 0. */
 export const daysKept = (days: number) =>
   days === 0 ? "Forever" : days === 1 ? "1 day" : `${days} days`;
@@ -554,7 +563,7 @@ export const dmarcHint =
 export const spfHint =
   "Tells other mail servers which server sends this domain's mail, and what to think of mail sent from anywhere else.";
 
-/** Each DMARC and SPF policy in plain words; the policy itself goes beside them. */
+/** Each DMARC and SPF policy in plain words; the policy itself goes before them. */
 export const dmarcWords: Record<DMARC, string> = {
   reject: "Refuse forgeries",
   quarantine: "Send forgeries to spam",
@@ -567,17 +576,17 @@ export const spfWords: Record<SPF, string> = {
   "?all": "No word on other servers",
 };
 
-/** As an option says them, which holds text alone: the words, and the policy in brackets. */
-export const dmarcLabels = bracketed(dmarcWords);
-export const spfLabels = bracketed(spfWords);
+/** As an option says them, which holds text alone: the policy, then the words. */
+export const dmarcLabels = labelled(dmarcWords);
+export const spfLabels = labelled(spfWords);
 
-function bracketed<K extends string>(words: Record<K, string>) {
+function labelled<K extends string>(words: Record<K, string>) {
   return Object.fromEntries(
-    Object.entries<string>(words).map(([k, w]) => [k, `${w} (${k})`]),
+    Object.entries<string>(words).map(([k, w]) => [k, `${k} · ${w}`]),
   ) as Record<K, string>;
 }
 
-/** The words, and the policy as a badge beside them. */
+/** The policy as a badge, then the words. */
 export function Policy<K extends string>({
   words,
   policy,
@@ -586,10 +595,11 @@ export function Policy<K extends string>({
   policy: K;
 }) {
   return (
-    <>
-      {words[policy]}
-      <Tag>{policy}</Tag>
-    </>
+    // The words wrap beside the badge, not under it.
+    <span className="flex items-baseline">
+      <Tag first>{policy}</Tag>
+      <span>{words[policy]}</span>
+    </span>
   );
 }
 
@@ -713,13 +723,16 @@ export function AccountOptions({ accounts }: { accounts: Account[] }) {
 export function Tag({
   children,
   bad = false,
+  first = false,
 }: {
   children: ReactNode;
   bad?: boolean;
+  /** Before the text it labels, rather than after. */
+  first?: boolean;
 }) {
   return (
     <span
-      className={`ml-1.5 rounded bg-fill px-1 py-px text-xs ${bad ? "text-accent" : "text-faint"}`}
+      className={`${first ? "mr-1.5" : "ml-1.5"} rounded bg-fill px-1 py-px text-xs ${bad ? "text-accent" : "text-faint"}`}
     >
       {children}
     </span>
