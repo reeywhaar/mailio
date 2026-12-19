@@ -317,8 +317,8 @@ the row opens a dialog with three things about every port, since no one of them 
 - **From here:** mailio dials its own name and finds its own certificate. On most hosts that
   never leaves the machine, so it can pass while a firewall in front blocks everyone else; it
   catches a port Docker does not publish, or another server answering instead.
-- **From outside:** check-host.net, a third party, connects from three places picked at random.
-  Open from any of them is open.
+- **From outside:** check-host.net, a third party, connects from three places picked at random,
+  and when it cannot answer, Globalping, another, does the same. Open from any of them is open.
 
 The check also dials Gmail's mail server on 25 and waits for its greeting: a provider that blocks
 outbound 25 never lets it through, and built-in sending needs it. It runs half a minute after

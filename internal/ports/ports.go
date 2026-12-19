@@ -80,7 +80,7 @@ type Watch struct {
 func New(host string, own func() string) *Watch {
 	d := &net.Dialer{Timeout: 10 * time.Second}
 	return &Watch{Host: host, Own: own, since: time.Now(), seen: map[int]time.Time{},
-		dial: d.DialContext, mx: net.DefaultResolver.LookupMX, probe: CheckHost{}.Probe}
+		dial: d.DialContext, mx: net.DefaultResolver.LookupMX, probe: firstAnswer(CheckHost{}, Globalping{})}
 }
 
 // Since is when watching began: a port no public address has reached since then, if that is a

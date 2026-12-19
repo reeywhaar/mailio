@@ -113,8 +113,8 @@ export type PortOutcome = { ok: boolean; text: string };
 
 /**
  * Each mail port: when a public address last reached it, null if none has since `since`, and the
- * last check, from here (mailio dialing its own name) and from outside (check-host.net), null
- * before the first. outbound is port 25 going out, which built-in sending needs.
+ * last check, from here (mailio dialing its own name) and from outside (check-host.net, or
+ * Globalping when it cannot answer), null before the first. outbound is port 25 going out, which built-in sending needs.
  */
 export type PortsStatus = {
   since: number;

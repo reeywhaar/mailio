@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -242,15 +244,120 @@ func checkHost(t *testing.T, results string) *httptest.Server {
 // The probe from outside says from how many places it got through: open from any is open.
 func TestTheProbeFromOutsideCountsThePlacesThatGotThrough(t *testing.T) {
 	srv := checkHost(t, `{"a.node":[{"address":"203.0.113.7","time":0.04}],"b.node":[{"address":"203.0.113.7","time":0.09}],"c.node":[{"error":"Connection timed out"}]}`)
-	if got := (CheckHost{Base: srv.URL}).Probe(context.Background(), "mail.example.org", 25); !got.OK || got.Text != "Open from 2 of 3 places" {
-		t.Errorf("open: %+v", got)
+	if got, err := (CheckHost{Base: srv.URL}).Probe(context.Background(), "mail.example.org", 25); err != nil || !got.OK || got.Text != "Open from 2 of 3 places" {
+		t.Errorf("open: %+v, %v", got, err)
 	}
 	srv = checkHost(t, `{"a.node":[{"error":"Connection timed out"}],"b.node":[{"error":"Connection timed out"}],"c.node":[{"error":"Connection refused"}]}`)
-	if got := (CheckHost{Base: srv.URL}).Probe(context.Background(), "mail.example.org", 25); got.OK || got.Text != "Closed from 3 of 3 places: Connection timed out" {
-		t.Errorf("closed: %+v", got)
+	if got, err := (CheckHost{Base: srv.URL}).Probe(context.Background(), "mail.example.org", 25); err != nil || got.OK || got.Text != "Closed from 3 of 3 places: Connection timed out" {
+		t.Errorf("closed: %+v, %v", got, err)
 	}
-	if got := (CheckHost{Base: "http://127.0.0.1:1"}).Probe(context.Background(), "mail.example.org", 25); got.OK || !strings.HasPrefix(got.Text, "Could not check: ") {
-		t.Errorf("unreachable: %+v", got)
+	if _, err := (CheckHost{Base: "http://127.0.0.1:1"}).Probe(context.Background(), "mail.example.org", 25); err == nil {
+		t.Error("unreachable check-host.net said something")
+	}
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "Page temporarily unavailable", http.StatusInternalServerError)
+	}))
+	t.Cleanup(down.Close)
+	if _, err := (CheckHost{Base: down.URL}).Probe(context.Background(), "mail.example.org", 25); err == nil || err.Error() != "check-host.net answered 500 Internal Server Error" {
+		t.Errorf("down: %v", err)
+	}
+}
+
+// globalping answers like Globalping: a measurement started, then its results, still in progress
+// on the first read.
+func globalping(t *testing.T, results string) *httptest.Server {
+	t.Helper()
+	var mu sync.Mutex
+	reads := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/measurements":
+			var ask struct {
+				Type    string `json:"type"`
+				Target  string `json:"target"`
+				Limit   int    `json:"limit"`
+				Options struct {
+					Protocol string `json:"protocol"`
+					Port     int    `json:"port"`
+				} `json:"measurementOptions"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&ask); err != nil {
+				t.Errorf("asked: %v", err)
+			}
+			if ask.Type != "ping" || ask.Target != "mail.example.org" || ask.Limit != 3 || ask.Options.Protocol != "TCP" || ask.Options.Port != 25 {
+				t.Errorf("asked %+v", ask)
+			}
+			w.WriteHeader(http.StatusAccepted)
+			io.WriteString(w, `{"id":"m1","probesCount":3}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/measurements/m1":
+			mu.Lock()
+			reads++
+			first := reads == 1
+			mu.Unlock()
+			if first {
+				io.WriteString(w, `{"status":"in-progress","results":[]}`)
+				return
+			}
+			io.WriteString(w, `{"status":"finished","results":`+results+`}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// Globalping, asked when check-host.net cannot say, counts the places the same way.
+func TestGlobalpingCountsThePlacesThatGotThrough(t *testing.T) {
+	got1 := `{"result":{"status":"finished","rawOutput":"Reply from mail.example.org","stats":{"rcv":1}}}`
+	lost := `{"result":{"status":"finished","rawOutput":"No reply from mail.example.org","stats":{"rcv":0}}}`
+	failed := `{"result":{"status":"failed","rawOutput":"mail.example.org: Name or service not known\nmore","stats":{"rcv":0}}}`
+	srv := globalping(t, "["+got1+","+got1+","+lost+"]")
+	if got, err := (Globalping{Base: srv.URL}).Probe(context.Background(), "mail.example.org", 25); err != nil || !got.OK || got.Text != "Open from 2 of 3 places" {
+		t.Errorf("open: %+v, %v", got, err)
+	}
+	srv = globalping(t, "["+lost+","+lost+","+lost+"]")
+	if got, err := (Globalping{Base: srv.URL}).Probe(context.Background(), "mail.example.org", 25); err != nil || got.OK || got.Text != "Closed from 3 of 3 places" {
+		t.Errorf("closed: %+v, %v", got, err)
+	}
+	srv = globalping(t, "["+lost+","+failed+","+lost+"]")
+	if got, err := (Globalping{Base: srv.URL}).Probe(context.Background(), "mail.example.org", 25); err != nil || got.OK || got.Text != "Closed from 3 of 3 places: mail.example.org: Name or service not known" {
+		t.Errorf("failed: %+v, %v", got, err)
+	}
+	if _, err := (Globalping{Base: "http://127.0.0.1:1"}).Probe(context.Background(), "mail.example.org", 25); err == nil {
+		t.Error("unreachable Globalping said something")
+	}
+}
+
+// service is a prober that answers what it is told and counts how often it was asked.
+type service struct {
+	out   Outcome
+	err   error
+	asked int
+}
+
+func (s *service) Probe(context.Context, string, int) (Outcome, error) {
+	s.asked++
+	return s.out, s.err
+}
+
+// The probe from outside asks the next service only when one cannot say, and says why each
+// could not when none can.
+func TestTheProbeFromOutsideFallsBackToTheNextService(t *testing.T) {
+	open := Outcome{OK: true, Text: "Open from 3 of 3 places"}
+	first, second := &service{out: open}, &service{out: open}
+	if got := firstAnswer(first, second)(context.Background(), "mail.example.org", 25); got != open || second.asked != 0 {
+		t.Errorf("first answered: %+v, second asked %d times", got, second.asked)
+	}
+	closed := Outcome{Text: "Closed from 3 of 3 places"}
+	first, second = &service{err: errors.New("check-host.net answered 500 Internal Server Error")}, &service{out: closed}
+	if got := firstAnswer(first, second)(context.Background(), "mail.example.org", 25); got != closed {
+		t.Errorf("second answered: %+v", got)
+	}
+	first, second = &service{err: errors.New("check-host.net took too long")}, &service{err: errors.New("Globalping answered 429 Too Many Requests")}
+	got := firstAnswer(first, second)(context.Background(), "mail.example.org", 25)
+	if got.OK || got.Text != "Could not check: check-host.net took too long; Globalping answered 429 Too Many Requests" {
+		t.Errorf("none answered: %+v", got)
 	}
 }
 

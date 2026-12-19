@@ -75,8 +75,9 @@ function result(o: PortOutcome | null) {
 
 /**
  * Everything known about every port, a line each: when a public address last reached it since
- * mailio started, and the last check, hourly or Check now, from outside (check-host.net) and from
- * here (mailio dialing its own name). See docs/deploy.md.
+ * mailio started, and the last check, hourly or Check now, from outside (check-host.net, or
+ * Globalping when it cannot answer) and from here (mailio dialing its own name). See
+ * docs/deploy.md.
  */
 export function PortsDialog({
   open,
