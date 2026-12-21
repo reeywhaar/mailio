@@ -558,6 +558,62 @@ test("a credential's new password can be one typed, for a client particular abou
   ]);
 });
 
+test("a credential is renamed in its own dialog, held until Save, and a refusal keeps it open", async () => {
+  let refuse = true;
+  const { sent } = routes({
+    "PATCH /api/accounts/ac_1/credentials/cr_1": (body) =>
+      refuse
+        ? {
+            status: 409,
+            body: {
+              code: "conflict",
+              message: "inbox@example.org already has a password called Pixel.",
+            },
+          }
+        : { body: { ...inbox.credentials[0], ...(body as object) } },
+  });
+  mount();
+  await open(/^inbox@example\.org/);
+  fireEvent.click(
+    within(dialog("inbox@example.org")).getByRole("button", {
+      name: "Rename",
+    }),
+  );
+  const d = within(dialog("Rename credential"));
+  expect(d.getByText(inbox.credentials[0]!.login)).toBeTruthy();
+  const label = d.getByLabelText("Label") as HTMLInputElement;
+  expect(label.value).toBe("default");
+  fireEvent.change(label, { target: { value: "Pixel" } });
+  fireEvent.click(d.getByRole("button", { name: "Save" }));
+
+  expect(
+    await d.findByText(
+      "inbox@example.org already has a password called Pixel.",
+    ),
+  ).toBeTruthy();
+  expect(label.value).toBe("Pixel");
+
+  refuse = false;
+  fireEvent.click(d.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", { name: "Rename credential" }),
+    ).toBeNull(),
+  );
+  expect(writes(sent)).toEqual([
+    {
+      method: "PATCH",
+      path: "/api/accounts/ac_1/credentials/cr_1",
+      body: { label: "Pixel" },
+    },
+    {
+      method: "PATCH",
+      path: "/api/accounts/ac_1/credentials/cr_1",
+      body: { label: "Pixel" },
+    },
+  ]);
+});
+
 test("forwarding an account's mail is held until Save", async () => {
   const { sent } = routes({
     "GET /api/accounts": () => ({ body: [inbox, misha] }),

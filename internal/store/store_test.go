@@ -480,6 +480,50 @@ func TestADomainWithAccountsCannotBeDeleted(t *testing.T) {
 	}
 }
 
+// A renamed password keeps its login and its password, and takes no label another has.
+func TestAPasswordIsRenamedAndKeepsItsLogin(t *testing.T) {
+	st := openStore(t)
+	ctx := context.Background()
+	u := account(t, st, "inbox@example.org")
+	phone, err := st.AddCredential(ctx, u.ID, "iPhone", "phone password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddCredential(ctx, u.ID, "Laptop", "laptop password"); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := st.RenameCredential(ctx, u.ID, phone.ID, "  Pixel ")
+	if err != nil || got.Label != "Pixel" || got.Login != phone.Login {
+		t.Fatalf("renamed: %+v, %v", got, err)
+	}
+	if _, err := st.Authenticate(ctx, phone.LoginAddress(u), "phone password"); err != nil {
+		t.Errorf("the renamed password no longer signs in: %v", err)
+	}
+	all, _ := st.Credentials(ctx)
+	labels := map[string]bool{}
+	for _, p := range all[u.ID] {
+		labels[p.Label] = true
+	}
+	if !labels["Pixel"] || labels["iPhone"] {
+		t.Errorf("labels after the rename: %v", labels)
+	}
+
+	if got, err := st.RenameCredential(ctx, u.ID, phone.ID, "Pixel"); err != nil || got.Label != "Pixel" {
+		t.Errorf("the same label again: %+v, %v", got, err)
+	}
+	if _, err := st.RenameCredential(ctx, u.ID, phone.ID, "Laptop"); !errors.Is(err, ErrConflict) {
+		t.Errorf("a taken label: %v", err)
+	}
+	if _, err := st.RenameCredential(ctx, u.ID, phone.ID, " "); !errors.Is(err, ErrInvalid) {
+		t.Errorf("an empty label: %v", err)
+	}
+	other := account(t, st, "billing@example.org")
+	if _, err := st.RenameCredential(ctx, other.ID, phone.ID, "Stolen"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("another account's password: %v", err)
+	}
+}
+
 func TestEachPasswordHasItsOwnLoginAndOnlyThatOne(t *testing.T) {
 	st := openStore(t)
 	ctx := context.Background()

@@ -32,6 +32,7 @@ CSRF defense; the `SameSite=Lax` cookie is the other.
 | `DELETE /api/accounts/{id}/mail` | deletes every message in its mailboxes, which stay → the account |
 | `DELETE /api/accounts/{id}` | `409` for an account getting a domain's catch-all, forwarded to, or sent as |
 | `POST /api/accounts/{id}/credentials` | `{label, password}` → `{id, label, login, password, …}`, the login newly tagged. An empty password is generated; either way it is in this answer only |
+| `PATCH /api/accounts/{id}/credentials/{cid}` | `{label}` → the credential with its new label; its login and password stay |
 | `POST /api/accounts/{id}/credentials/{cid}/reset` | `{password}`, empty for a generated one → the same credential and login with the new `password`, in this answer only |
 | `DELETE /api/accounts/{id}/credentials/{cid}` | the last may go too |
 | `GET /api/mail` | `{host, dns_api, staging, certificate, published, renewed, ports}`; `published` and `renewed` are how publishing the records and renewing the certificate through the DNS API last went, `{at, error}` with a null error for one that worked, or null before the first try. `ports` is `{since, inbound: [{port, seen, own, outside}], outbound, checked_at}`: `seen` when a public address last reached the port, null if none has since `since`; `own`, `outside` and `outbound` the last check, each `{ok, text}`, null before the first |

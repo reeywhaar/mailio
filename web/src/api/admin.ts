@@ -369,6 +369,17 @@ export const resetCredential = (
     { method: "POST", body: { password } },
   );
 
+/** Gives a credential another label; its login and password stay. */
+export const renameCredential = (
+  accountID: string,
+  id: string,
+  label: string,
+) =>
+  request<Credential>(`/api/accounts/${accountID}/credentials/${id}`, {
+    method: "PATCH",
+    body: { label },
+  });
+
 export const deleteCredential = (accountID: string, id: string) =>
   request<void>(`/api/accounts/${accountID}/credentials/${id}`, {
     method: "DELETE",

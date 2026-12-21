@@ -113,7 +113,10 @@ func TestOnlyContentCountsAsAChange(t *testing.T) {
 	moved("a domain", func() (err error) { d, err = st.CreateDomain(ctx, "example.net"); return })
 	var u *store.Account
 	moved("an account", func() (err error) { u, err = st.CreateAccount(ctx, "inbox@example.net", "correct horse"); return })
-	moved("a password", func() error { _, err := st.AddCredential(ctx, u.ID, "phone", "battery staple"); return err })
+	var phone *store.Credential
+	moved("a password", func() (err error) { phone, err = st.AddCredential(ctx, u.ID, "phone", "battery staple"); return })
+	moved("renaming it", func() error { _, err := st.RenameCredential(ctx, u.ID, phone.ID, "pixel"); return err })
+	still("the same name again", func() error { _, err := st.RenameCredential(ctx, u.ID, phone.ID, "pixel"); return err })
 	moved("no-reply", func() error { return st.SetIncoming(ctx, u.ID, store.IncomingReject, "") })
 	still("no-reply again", func() error { return st.SetIncoming(ctx, u.ID, store.IncomingReject, "") })
 	moved("keeping its mail", func() error { return st.SetIncoming(ctx, u.ID, store.IncomingKeep, "") })

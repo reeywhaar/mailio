@@ -13,8 +13,8 @@ address that should receive mail is an account. Adding one asks for the address 
 An account has credentials, each a label, a login and a password, one per phone or laptop. The
 login is the address with a tag, `inbox+k3x9@example.org`, and it signs in with that credential's
 password and no other. The credential an account is created with is labelled `default`, and its
-login is the plain address. Any of them can be deleted, `default` too; with none left, the
-account still receives mail and nobody signs in as it.
+login is the plain address. Any of them can be renamed, which keeps its login and password, or
+deleted, `default` too; with none left, the account still receives mail and nobody signs in as it.
 
 **A login names one credential**, so a sign-in checks one hash however many the account has, a
 wrong guess costs the same, and the log can say which credential signed in. A login cannot clash

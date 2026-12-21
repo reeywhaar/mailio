@@ -654,6 +654,18 @@ func TestAnAccountHasCredentialsEachWithItsLogin(t *testing.T) {
 	}
 	pid := p["id"].(string)
 
+	// Renamed, the same login and password: only what it is called changes.
+	code, p = h.do("PATCH", "/api/accounts/"+id+"/credentials/"+pid, map[string]any{"label": "Pixel"})
+	if code != http.StatusOK || p["label"] != "Pixel" || p["login"] != login || p["password"] != nil {
+		t.Fatalf("rename: %d %v", code, p)
+	}
+	if _, err := h.st.Authenticate(context.Background(), login, phone); err != nil {
+		t.Errorf("the renamed credential does not sign in: %v", err)
+	}
+	if code, _ := h.do("PATCH", "/api/accounts/"+id+"/credentials/"+pid, map[string]any{"label": "default"}); code != http.StatusConflict {
+		t.Errorf("renamed to a label taken: %d", code)
+	}
+
 	// A new password for the same login: the old one stops.
 	code, p = h.do("POST", "/api/accounts/"+id+"/credentials/"+pid+"/reset", map[string]any{"password": ""})
 	if code != http.StatusOK || p["login"] != login || p["password"] == phone || len(p["password"].(string)) != store.GeneratedLength {

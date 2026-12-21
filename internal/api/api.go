@@ -119,6 +119,7 @@ func New(cfg *config.Config, log *slog.Logger, st *store.Store, mail Mail, dns D
 	s.mux.Handle("POST /api/accounts", s.requireAdmin(s.createAccount))
 	s.mux.Handle("PATCH /api/accounts/{id}", s.requireAdmin(s.updateAccount))
 	s.mux.Handle("POST /api/accounts/{id}/credentials", s.requireAdmin(s.addCredential))
+	s.mux.Handle("PATCH /api/accounts/{id}/credentials/{cid}", s.requireAdmin(s.renameCredential))
 	s.mux.Handle("POST /api/accounts/{id}/credentials/{cid}/reset", s.requireAdmin(s.resetCredential))
 	s.mux.Handle("DELETE /api/accounts/{id}/credentials/{cid}", s.requireAdmin(s.deleteCredential))
 	s.mux.Handle("DELETE /api/accounts/{id}", s.requireAdmin(s.deleteAccount))

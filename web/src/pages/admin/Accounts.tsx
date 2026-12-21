@@ -9,6 +9,7 @@ import {
   createAlias,
   deleteAccount,
   deleteCredential,
+  renameCredential,
   resetCredential,
   updateAccount,
   type Account,
@@ -404,6 +405,8 @@ function AccountDialog({
   const [credential, setCredential] = useState<Credential | null | undefined>(
     undefined,
   );
+  // The credential being renamed; null is no dialog.
+  const [renaming, setRenaming] = useState<Credential | null>(null);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -574,6 +577,9 @@ function AccountDialog({
                 detail={c.login}
                 actions={
                   <>
+                    <Button disabled={busy} onClick={() => setRenaming(c)}>
+                      Rename
+                    </Button>
                     <Button disabled={busy} onClick={() => setCredential(c)}>
                       New password
                     </Button>
@@ -629,6 +635,12 @@ function AccountDialog({
         account={account}
         credential={credential ?? null}
         onClose={() => setCredential(undefined)}
+      />
+      <RenameCredentialDialog
+        open={renaming !== null}
+        account={account}
+        credential={renaming}
+        onClose={() => setRenaming(null)}
       />
     </Dialog>
   );
@@ -716,6 +728,68 @@ function AliasDialog({
           onChange={setTo}
           accounts={accounts.filter((a) => a.id !== alias.id)}
         />
+        {error ? <p className="text-sm text-accent">{error}</p> : null}
+      </form>
+    </Dialog>
+  );
+}
+
+/** A credential's label, held until Save; its login and password stay as they are. */
+function RenameCredentialDialog({
+  open,
+  account,
+  credential,
+  onClose,
+}: {
+  open: boolean;
+  account: Account;
+  credential: Credential | null;
+  onClose: () => void;
+}) {
+  const { save, busy, error } = useSave();
+  const [label, setLabel] = useDraft(open, () => credential?.label ?? "");
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!credential) return;
+    if (await save(() => renameCredential(account.id, credential.id, label))) {
+      onClose();
+    }
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Rename credential"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            type="submit"
+            form="rename-credential"
+            variant="solid"
+            disabled={busy || !label.trim()}
+          >
+            Save
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="rename-credential"
+        className="flex flex-col gap-3"
+        onSubmit={submit}
+      >
+        <Facts items={[["Login", credential?.login ?? ""]]} />
+        <Field label="Label">
+          <TextField
+            autoComplete="off"
+            data-autofocus
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+          />
+        </Field>
         {error ? <p className="text-sm text-accent">{error}</p> : null}
       </form>
     </Dialog>

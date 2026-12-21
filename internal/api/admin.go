@@ -546,6 +546,36 @@ func (s *Server) resetCredential(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("credential reset", "account", id, "credential", pid, "by", adminOf(r).ID)
 }
 
+// renameCredential gives a credential another label, keeping its login and password.
+func (s *Server) renameCredential(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, ids.Account)
+	if !ok {
+		return
+	}
+	pid, ok := pathParam(w, r, "cid", ids.Credential)
+	if !ok {
+		return
+	}
+	var req struct {
+		Label string `json:"label"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	p, err := s.st.RenameCredential(r.Context(), id, pid, req.Label)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	a, err := s.st.AccountByID(r.Context(), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, credentialJSON(a, p))
+	s.log.Info("credential renamed", "account", id, "credential", pid, "by", adminOf(r).ID)
+}
+
 // orGenerated is the password an admin typed, or, when they typed none, a generated one: some
 // mail clients are particular about what a password may hold, and the admin knows which.
 func orGenerated(password string) string {

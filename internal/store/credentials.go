@@ -196,6 +196,40 @@ func (s *Store) ResetCredential(ctx context.Context, accountID, id, password str
 	return p, nil
 }
 
+// RenameCredential gives one password another label, keeping its login and password: what it is
+// for has changed, or was mistyped. The same label again changes nothing.
+func (s *Store) RenameCredential(ctx context.Context, accountID, id, label string) (*Credential, error) {
+	label, err := credentialLabel(label)
+	if err != nil {
+		return nil, err
+	}
+	p, err := scanCredential(s.writer.QueryRowContext(ctx,
+		`SELECT `+credentialColumns+` FROM credentials WHERE id = ? AND account_id = ?`, id, accountID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, NotFound("There is no such password.")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("rename password: %w", err)
+	}
+	if p.Label == label {
+		return p, nil
+	}
+	_, err = s.writer.ExecContext(ctx, `UPDATE credentials SET label = ? WHERE id = ? AND account_id = ?`, label, id, accountID)
+	if isUnique(err) {
+		u, err := s.AccountByID(ctx, accountID)
+		if err != nil {
+			return nil, err
+		}
+		return nil, Conflict("%s already has a password called %s.", u.Address(), label)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("rename password: %w", err)
+	}
+	s.changed()
+	p.Label = label
+	return p, nil
+}
+
 // DeleteCredential removes one password. The last one may go too: the account keeps receiving mail
 // and nobody can sign in as it until another is added.
 func (s *Store) DeleteCredential(ctx context.Context, accountID, id string) error {
