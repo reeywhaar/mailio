@@ -113,13 +113,24 @@ func (mb *mailbox) remove(uids []uint32) {
 func (s *Server) mailboxFor(ctx context.Context, id int64) (*mailbox, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if mb := s.open[id]; mb != nil {
+		// Read under the list's lock: every change the list has heard of is in the store by then,
+		// so the two can be compared. Read before it, a message deleted in between would be put
+		// back, for good.
+		mb.mu.Lock()
+		defer mb.mu.Unlock()
+		uids, err := s.st.UIDs(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if missing := mb.catchUp(uids); missing > 0 {
+			s.log.Warn("imap: messages the list lacks and cannot number", "mailbox", id, "messages", missing)
+		}
+		return mb, nil
+	}
 	uids, err := s.st.UIDs(ctx, id)
 	if err != nil {
 		return nil, err
-	}
-	if mb := s.open[id]; mb != nil {
-		mb.catchUp(uids)
-		return mb, nil
 	}
 	mb := &mailbox{uids: make([]imap.UID, len(uids)), tracker: imapserver.NewMailboxTracker(uint32(len(uids)))}
 	for i, u := range uids {
@@ -129,25 +140,44 @@ func (s *Server) mailboxFor(ctx context.Context, id int64) (*mailbox, error) {
 	return mb, nil
 }
 
-// catchUp adds messages another process wrote, `mailio import` say, which no listener heard of.
-// They have UIDs past the list's last, because UIDs only grow.
-func (mb *mailbox) catchUp(uids []uint32) {
-	mb.mu.Lock()
-	defer mb.mu.Unlock()
+// catchUp brings the list in line with the store, read while holding mb.mu. A message the store
+// no longer has is expunged: deleted by the store, whose word of it is on its way. One past the
+// list's last is added: another process wrote it, `mailio import` say, which no listener heard of,
+// and UIDs only grow. It answers how many the store has below the list's last that the list lacks,
+// which nothing should cause, and which cannot be put in their place under sessions numbering the
+// list already.
+func (mb *mailbox) catchUp(uids []uint32) (missing int) {
+	stored := make(map[imap.UID]bool, len(uids))
+	for _, u := range uids {
+		stored[imap.UID(u)] = true
+	}
+	var gone []uint32
+	listed := make(map[imap.UID]bool, len(mb.uids))
+	for _, u := range mb.uids {
+		listed[u] = true
+		if !stored[u] {
+			gone = append(gone, uint32(u))
+		}
+	}
+	mb.remove(gone)
 	var last imap.UID
 	if n := len(mb.uids); n > 0 {
 		last = mb.uids[n-1]
 	}
 	grew := false
 	for _, u := range uids {
-		if imap.UID(u) > last {
+		switch {
+		case imap.UID(u) > last:
 			mb.uids = append(mb.uids, imap.UID(u))
 			grew = true
+		case !listed[imap.UID(u)]:
+			missing++
 		}
 	}
 	if grew {
 		mb.tracker.QueueNumMessages(uint32(len(mb.uids)))
 	}
+	return missing
 }
 
 func (s *Server) forget(id int64) {

@@ -533,3 +533,67 @@ func TestAClientWatchingTrashHearsItEmptied(t *testing.T) {
 		t.Errorf("the client heard %v", expunged)
 	}
 }
+
+// A message deleted while another session selects its mailbox stays gone: SELECT counts what
+// STATUS counts. Read before the deletion and applied after it, the selecting session's look at
+// the store once put the message back in the list, for good, and a client comparing the two before
+// IDLE, as emguio does, looked again a thousand times a second.
+func TestAMessageDeletedWhileTheMailboxIsBeingSelectedStaysGone(t *testing.T) {
+	r := newRig(t)
+	phone, selecting, checker := r.client(nil), r.client(nil), r.client(nil)
+	if _, err := phone.Select("INBOX", nil).Wait(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for ctx.Err() == nil {
+			if _, err := selecting.Select("INBOX", &imap.SelectOptions{ReadOnly: true}).Wait(); err != nil {
+				return
+			}
+			if err := selecting.Unselect().Wait(); err != nil {
+				return
+			}
+		}
+	})
+	defer func() {
+		cancel()
+		wg.Wait()
+	}()
+
+	for round := range 200 {
+		add := phone.Append("INBOX", int64(len(letter)), nil)
+		if _, err := add.Write([]byte(letter)); err != nil {
+			t.Fatal(err)
+		}
+		if err := add.Close(); err != nil {
+			t.Fatal(err)
+		}
+		added, err := add.Wait()
+		if err != nil {
+			t.Fatal(err)
+		}
+		uid := imap.UIDSetNum(added.UID)
+		if err := phone.Store(uid, &imap.StoreFlags{Op: imap.StoreFlagsAdd, Silent: true, Flags: []imap.Flag{imap.FlagDeleted}}, nil).Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := phone.UIDExpunge(uid).Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		status, err := checker.Status("INBOX", &imap.StatusOptions{NumMessages: true}).Wait()
+		if err != nil {
+			t.Fatal(err)
+		}
+		selected, err := checker.Select("INBOX", &imap.SelectOptions{ReadOnly: true}).Wait()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := checker.Unselect().Wait(); err != nil {
+			t.Fatal(err)
+		}
+		if selected.NumMessages != *status.NumMessages {
+			t.Fatalf("round %d: SELECT counts %d messages, STATUS %d", round, selected.NumMessages, *status.NumMessages)
+		}
+	}
+}
